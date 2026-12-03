@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac,generateKeyPairSync,createVerify} from 'node:crypto';
+import {analyze,report} from '../src/analyze.mjs';
+import {validSignature,appJwt} from '../src/github.mjs';
+const files=(...paths)=>paths.map(path=>({type:'blob',path}));
+test('Flutter complete hygiene signals',()=>{const r=analyze(files('pubspec.yaml','lib/main.dart','README.md','pubspec.lock','test/widget_test.dart','.github/workflows/ci.yml','analysis_options.yaml'));assert.equal(r.score,100);assert.match(report(r),/Presence-only/);});
+test('React Native candidate partial',()=>{const r=analyze(files('package.json','metro.config.js','src/x.test.ts','yarn.lock'));assert.equal(r.score,40);assert.match(r.framework,/React Native/);});
+test('unsupported project has no score',()=>assert.equal(analyze(files('package.json')).score,null));
+test('directories do not count as files',()=>assert.equal(analyze([{type:'tree',path:'pubspec.yaml'},...files('lib/main.dart')]).score,null));
+test('signature checks original bytes',()=>{const body=Buffer.from('{"hello":1}');const sig='sha256='+createHmac('sha256','secret').update(body).digest('hex');assert.equal(validSignature(body,sig,'secret'),true);assert.equal(validSignature(Buffer.from('{}'),sig,'secret'),false);assert.equal(validSignature(body,'bad','secret'),false);});
+test('JWT has valid RS256 signature and claims',()=>{const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});const [h,p,s]=appJwt('123',privateKey,1000).split('.');assert.equal(createVerify('RSA-SHA256').update(h+'.'+p).end().verify(publicKey,Buffer.from(s,'base64url')),true);assert.deepEqual(JSON.parse(Buffer.from(p,'base64url')),{iat:940,exp:1540,iss:'123'});});
