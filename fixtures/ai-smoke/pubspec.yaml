@@ -1,0 +1,5 @@
+name: devpulse_ai_smoke
+publish_to: none
+dependencies:
+  flutter:
+    sdk: flutter
