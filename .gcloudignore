@@ -1,0 +1,9 @@
+.git
+.github
+.gcloudignore
+node_modules
+.env
+.env.*
+*.pem
+*.key
+gha-creds-*.json
