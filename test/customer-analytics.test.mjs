@@ -34,12 +34,17 @@ test('expired history filtered, foreign record and database failure fail closed'
  x=setup({doc:{...record,fields:{...record.fields,repository:S('9')}}});await assert.rejects(x.reader(input));
  x=setup({fail:true});await assert.rejects(x.reader(input));
 });
-test('owner flag restricted to quota worker and route disabled by default',async()=>{
+test('owner flag restricted to isolated reader and route disabled by default',async()=>{
  assert.equal(analyticsOwner({}),null);assert.throws(()=>analyticsOwner({DEVPULSE_ANALYTICS_OWNER:'1',DEVPULSE_MODE:'queue'}));
  const h=createAnalyticsEndpoint();const out={};assert.equal(await h({url:'/internal/customer-analytics',method:'GET',headers:{}},{writeHead:s=>out.status=s,end:()=>{}}),true);assert.equal(out.status,404);
 });
 test('client forwards user and service identity in separate headers only',async()=>{
  const calls=[],fetcher=async(url,opts)=>{calls.push({url,opts});return new Response(calls.length===1?'aaa.bbb.ccc':'{}');};
- const client=createAnalyticsClient({workerUrl:'https://worker.run.app',fetcher});await client(input);
+ const client=createAnalyticsClient({readerUrl:'https://devpulse-analytics-example.run.app',workerUrl:'https://worker.run.app',fetcher});await client(input);
  assert.match(calls[0].url,/metadata.google.internal/);assert.equal(calls[1].opts.headers.Authorization,'Bearer '+token);assert.equal(calls[1].opts.headers['X-Serverless-Authorization'],'Bearer aaa.bbb.ccc');assert.ok(!calls[1].url.includes(token));assert.equal(calls[1].opts.redirect,'error');
+});
+
+test('client refuses the analysis worker as destination',()=>{
+ assert.throws(()=>createAnalyticsClient({readerUrl:'https://devpulse-worker-example.run.app',workerUrl:'https://devpulse-worker-example.run.app'}));
+ assert.throws(()=>createAnalyticsClient({readerUrl:'https://devpulse-analytics-example.run.app',workerUrl:'https://devpulse-analytics-example.run.app'}));
 });

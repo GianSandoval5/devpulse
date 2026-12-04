@@ -66,7 +66,7 @@ Private GitHub App user authorization with PKCE, single-use state, short-lived s
 
 ## Customer analytics preview
 
-Disabled by default. Private personal-account owner only, authenticated repository selection, worker-side reauthorization, monthly usage and up to 20 recent history records. No public database access. See [analytics rollout](docs/analytics-rollout.md).
+Disabled by default. Private personal-account owner only, authenticated repository selection, dedicated read-service reauthorization, monthly usage and up to 20 recent history records. Independent expiring read consent; displayed limits are illustrative tier limits, not verified worker entitlement. No public database access. See [analytics rollout](docs/analytics-rollout.md).
 
 ## Setup
 

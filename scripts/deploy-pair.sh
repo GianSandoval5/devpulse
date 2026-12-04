@@ -65,8 +65,11 @@ old_worker=$(describe "$WORKER" | jq -er '.status.traffic | map(select(.percent=
 old_gateway=$(describe "$GATEWAY" | jq -er '.status.traffic | map(select(.percent==100)) | if length==1 then .[0].revisionName else error("Expected one active gateway revision") end')
 echo "Prior worker: $old_worker; prior gateway: $old_gateway"
 # Compare the active worker's quota/grant configuration with the staged revision; do not print grants.
-quota_config(){ jq -cS '[.spec.containers[0].env[]? | select(.name=="DEVPULSE_QUOTAS" or .name=="DEVPULSE_PRIVATE_PRO_GRANTS" or .name=="DEVPULSE_AI" or .name=="DEVPULSE_AI_OPT_IN" or .name=="DEVPULSE_HISTORY" or .name=="DEVPULSE_HISTORY_OPT_IN" or .name=="DEVPULSE_ANALYTICS_OWNER")] | sort_by(.name)'; }
+quota_config(){ jq -cS '[.spec.containers[0].env[]? | select(.name=="DEVPULSE_QUOTAS" or .name=="DEVPULSE_PRIVATE_PRO_GRANTS" or .name=="DEVPULSE_AI" or .name=="DEVPULSE_AI_OPT_IN" or .name=="DEVPULSE_HISTORY" or .name=="DEVPULSE_HISTORY_OPT_IN")] | sort_by(.name)'; }
 old_quota=$(revision_json "$old_worker" | quota_config)
+# Preserve the active gateway OAuth and analytics configuration including secret references.
+customer_config(){ jq -cS '[.spec.containers[0].env[]? | select(.name|test("^DEVPULSE_(CUSTOMER($|_)|GITHUB_CLIENT_|ANALYTICS_URL$)"))] | sort_by(.name)'; }
+old_customer=$(revision_json "$old_gateway" | customer_config)
 # Use explicit names to avoid selecting an old serving revision when staging at zero traffic.
 suffix="r${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 [[ "$suffix" =~ ^r[0-9]+-[0-9]+$ ]] || exit 1
@@ -81,6 +84,7 @@ image=$(resolved_image "$worker")
 echo "Staging gateway $gateway_revision with worker image"
 gcloud run deploy "$GATEWAY" --project="$PROJECT" --region="$REGION" --image="$image" --service-account="$GATEWAY_SA" --revision-suffix="$suffix" --deploy-health-check --no-traffic --quiet
 gateway=$(wait_ready "$gateway_revision")
+[[ "$(customer_config <<<"$gateway")" == "$old_customer" ]] || { echo "Gateway customer configuration changed during staging; refusing promotion." >&2; exit 1; }
 gateway_image=$(resolved_image "$gateway")
 [[ "${image##*@}" == "${gateway_image##*@}" ]] || { echo "Revision image mismatch"; exit 1; }
 verify_config

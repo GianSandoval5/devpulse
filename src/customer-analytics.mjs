@@ -13,7 +13,7 @@ const escape=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 export function analyticsOwner(env){
  const raw=env.DEVPULSE_ANALYTICS_OWNER||'';
  if(!raw)return null;
- if(env.DEVPULSE_MODE!=='worker'||env.DEVPULSE_QUOTAS!=='community'||!decimal(raw))throw Error('Invalid analytics owner');
+ if(env.DEVPULSE_MODE!=='analytics'||!decimal(raw))throw Error('Invalid analytics owner');
  return Number(raw);
 }
 export function createAnalyticsReader({request,settings,owner,resolvePlan,consented,github=api,now=Date.now}){
@@ -90,9 +90,9 @@ async function bounded(response,max){
  finally{reader.releaseLock();}
  return Buffer.concat(chunks).toString('utf8');
 }
-export function createAnalyticsClient({workerUrl,fetcher=fetch}){
- const target=new URL(workerUrl);
- if(target.protocol!=='https:'||!target.hostname.endsWith('.run.app')||target.pathname!=='/'||target.username||target.password||target.port||target.search||target.hash)throw Error('Invalid analytics target');
+export function createAnalyticsClient({readerUrl,workerUrl,fetcher=fetch}){
+ const target=new URL(readerUrl);
+ if(target.protocol!=='https:'||!target.hostname.startsWith('devpulse-analytics-')||!target.hostname.endsWith('.run.app')||target.origin===new URL(workerUrl).origin||target.pathname!=='/'||target.username||target.password||target.port||target.search||target.hash)throw Error('Invalid analytics target');
  return async({installation,repository,token})=>{
   if(!decimal(installation)||!decimal(repository)||!tokenPattern.test(token||''))throw Error('Invalid analytics request');
   const identity=await fetcher('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/identity?'+new URLSearchParams({audience:target.origin}),{headers:{'Metadata-Flavor':'Google'},redirect:'error',signal:AbortSignal.timeout(2000)});
@@ -108,7 +108,7 @@ export function renderAnalytics(d){
  const limits=PLANS[d?.plan];
  if(!limits||!/^\d{4}-\d{2}$/.test(d.month)||![d.analyses,d.repositories,d.aiCount].every(n=>Number.isSafeInteger(n)&&n>=0)||!Array.isArray(d.history)||d.history.length>20)throw Error('Invalid analytics response');
  const stat=(label,used,limit)=>'<div class="panel"><p>'+label+'</p><h2>'+used+' / '+limit+'</h2><p>Disponibles: '+Math.max(0,limit-used)+'</p></div>';
- let out='<section><h2>Consumo de la instalación · '+escape(d.month)+' (UTC)</h2><p>'+ (d.plan==='professional'?'Professional · autorización privada':'Community')+' · Los límites globales también se aplican. Sin cobros activos.</p><div class="plans-grid">'+stat('Análisis utilizados',d.analyses,limits.monthlyAnalyses)+stat('Repositorios utilizados',d.repositories,limits.monthlyRepositories)+(d.plan==='professional'?stat('Intentos de IA utilizados',d.aiCount,limits.monthlyAiReviews):'')+'</div></section>';
+ let out='<section><h2>Consumo de la instalación · '+escape(d.month)+' (UTC)</h2><p>'+ (d.plan==='professional'?'Professional · referencia de prueba':'Community')+' · Límites de referencia, no una verificación del plan activo del worker. Los contadores son reales; los límites globales también se aplican. Sin cobros activos.</p><div class="plans-grid">'+stat('Análisis utilizados',d.analyses,limits.monthlyAnalyses)+stat('Repositorios utilizados',d.repositories,limits.monthlyRepositories)+(d.plan==='professional'?stat('Intentos de IA utilizados',d.aiCount,limits.monthlyAiReviews):'')+'</div></section>';
  out+='<section class="panel"><h2>Historial del repositorio</h2>';
  if(!d.historyAvailable)return out+'<p>Requiere Professional vigente y autorización de historial.</p></section>';
  if(!d.history.length)return out+'<p>No hay registros disponibles.</p></section>';
