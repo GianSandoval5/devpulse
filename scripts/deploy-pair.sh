@@ -64,6 +64,9 @@ verify_config
 old_worker=$(describe "$WORKER" | jq -er '.status.traffic | map(select(.percent==100)) | if length==1 then .[0].revisionName else error("Expected one active worker revision") end')
 old_gateway=$(describe "$GATEWAY" | jq -er '.status.traffic | map(select(.percent==100)) | if length==1 then .[0].revisionName else error("Expected one active gateway revision") end')
 echo "Prior worker: $old_worker; prior gateway: $old_gateway"
+# Compare the active worker's quota/grant configuration with the staged revision; do not print grants.
+quota_config(){ jq -cS '[.spec.containers[0].env[]? | select(.name=="DEVPULSE_QUOTAS" or .name=="DEVPULSE_PRIVATE_PRO_GRANTS")] | sort_by(.name)'; }
+old_quota=$(revision_json "$old_worker" | quota_config)
 # Use explicit names to avoid selecting an old serving revision when staging at zero traffic.
 suffix="r${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
 [[ "$suffix" =~ ^r[0-9]+-[0-9]+$ ]] || exit 1
@@ -72,6 +75,7 @@ gateway_revision="$GATEWAY-$suffix"
 echo "Staging worker $worker_revision"
 gcloud run deploy "$WORKER" --project="$PROJECT" --region="$REGION" --source=. --service-account="$WORKER_SA" --build-service-account="$BUILD_SA" --revision-suffix="$suffix" --deploy-health-check --no-traffic --quiet
 worker=$(wait_ready "$worker_revision")
+[[ "$(quota_config <<<"$worker")" == "$old_quota" ]] || { echo 'Worker quota configuration changed during staging; refusing promotion.' >&2; exit 1; }
 image=$(resolved_image "$worker")
 [[ "$image" =~ ^[^[:space:]]+@sha256:[a-f0-9]{64}$ ]] || { echo "Immutable image digest unavailable"; exit 1; }
 echo "Staging gateway $gateway_revision with worker image"

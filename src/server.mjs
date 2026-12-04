@@ -4,6 +4,7 @@ import {appJwt,api} from './github.mjs';
 import {createWebhookHandler} from './webhook.mjs';
 import {createTelemetry} from './telemetry.mjs';
 import {createQuotaStore,quotaSummary} from './quota.mjs';
+import {createSubscriptionManager,planName} from './subscriptions.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
@@ -71,7 +72,7 @@ async function handle(payload,jobKey){
     }
     summary=reportRepository(inventory);
   }
-  if(admission)summary+='\n\nCommunity usage: one reserved job for '+admission.month+' (UTC). Retries reuse the reservation.';
+  if(admission)summary+='\n\n'+planName(admission.plan)+' usage: one reserved job for '+admission.month+' (UTC). Retries reuse the reservation.';
   await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
 }
 const log=createTelemetry({mode:DEVPULSE_MODE});
@@ -79,7 +80,10 @@ const settings=DEVPULSE_MODE==='sync'?null:config(process.env);
 const request=DEVPULSE_MODE==='sync'?null:cloudClient();
 const quotaMode=process.env.DEVPULSE_QUOTAS||'off';
 if(!['off','community'].includes(quotaMode)||quotaMode!=='off'&&DEVPULSE_MODE!=='worker')throw Error('Invalid quota mode');
-const reserveQuota=quotaMode==='community'?createQuotaStore({request,settings}):null;
+const grants=process.env.DEVPULSE_PRIVATE_PRO_GRANTS||'';
+if(grants&&(DEVPULSE_MODE!=='worker'||quotaMode!=='community'))throw Error('Private grants require worker quota enforcement');
+const resolvePlan=createSubscriptionManager(grants);
+const reserveQuota=quotaMode==='community'?createQuotaStore({request,settings,resolvePlan}):null;
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});

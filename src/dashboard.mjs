@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 const assets=new Map([
  ['/', ['text/html; charset=utf-8','./dashboard/index.html']],
  ['/privacy',['text/html; charset=utf-8','./dashboard/privacy.html']],
+ ['/plans',['text/html; charset=utf-8','./dashboard/plans.html']],
  ['/beta',['text/html; charset=utf-8','./dashboard/beta.html']],
  ['/assets/dashboard.css',['text/css; charset=utf-8','./dashboard/dashboard.css']],
  ['/assets/dashboard.mjs',['text/javascript; charset=utf-8','./dashboard/dashboard.mjs']],

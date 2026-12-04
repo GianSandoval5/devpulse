@@ -48,6 +48,10 @@ Allowlisted structured gateway/worker events distinguish queue acceptance, worke
 
 Optional worker-side atomic monthly admission counters, job reservations, project cap and global private-beta capacity. Off by default until TTL and live integration verification. Professional billing is not active. See [freemium](docs/freemium.md).
 
+## v0.9.5 — Private subscription manager
+
+Community quotas remain active. Optional short-lived administrator grants allow bounded Professional testing without billing; no grants are enabled by default. Shared monthly usage survives plan changes; old reservations retain the original plan. The public `/plans` page is a clearly labeled preview, not a checkout. Marketplace reconciliation, actual paid activation and AI remain pending. See [freemium](docs/freemium.md).
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
