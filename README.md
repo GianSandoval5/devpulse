@@ -2,11 +2,11 @@
 
 An experimental, open-source GitHub App for mobile repository hygiene by Gian Sandoval / Flutter Piura.
 
-## v0.1 MVP
+## v0.2 — Evidence and actionable diagnostics
 
-On same-repository pull requests, DevPulse reads the Git tree through GitHub REST and publishes a neutral Check Run. It heuristically detects root-level Flutter and React Native projects and scores five file-presence signals (README, lockfile, tests, GitHub Actions, static analysis configuration). No repository code is executed. No AI or external analysis service is used.
+On same-repository pull requests, DevPulse reads the Git tree through GitHub REST and publishes a neutral Check Run. It heuristically detects root-level Flutter and React Native projects and scores five file-presence signals (README, lockfile, tests, GitHub Actions, static analysis configuration). Each rule now lists up to three matching paths and a suggested action when evidence is missing. Mixed root-level framework markers are treated as ambiguous, and symlinks are excluded. No repository code is executed. No AI or external analysis service is used.
 
-This is not a security scan, architectural audit, test coverage measurement, or production readiness certificate. Fork PRs, monorepos, truncated trees and unsupported configurations are not scored. The prototype processes webhooks synchronously; durable queue, replay protection/idempotency, load testing and end-to-end GitHub verification are required before public rollout.
+This is not a security scan, architectural audit, test coverage measurement, or production readiness certificate. Fork PRs, unsupported root layouts, ambiguous mixed framework markers and truncated trees are not scored. Monorepos are not reliably supported. Matching files may be unrelated to the mobile project. The prototype processes webhooks synchronously; durable queue, replay protection/idempotency, load testing and end-to-end GitHub verification are required before public rollout.
 
 ## Setup
 
@@ -19,11 +19,13 @@ This is not a security scan, architectural audit, test coverage measurement, or 
 
 ## Español
 
-DevPulse es una integración experimental para revisar señales básicas de mantenimiento en repositorios móviles. Analiza la presencia de archivos sin ejecutar código del repositorio, y publica un resultado informativo en los Checks del PR. El puntaje no certifica seguridad, arquitectura o calidad. Para instalarlo sigue los seis pasos anteriores; comienza con un repositorio de pruebas propio. No publiques credenciales ni habilites instalaciones públicas hasta validar la integración real y fortalecer la operación de webhooks.
+DevPulse es una integración experimental para revisar señales básicas de mantenimiento en repositorios móviles. Analiza la presencia de archivos sin ejecutar código del repositorio, y publica un resultado informativo en los Checks del PR. La versión 0.2 muestra rutas de evidencia y sugerencias concretas para los criterios faltantes. El puntaje no certifica seguridad, arquitectura o calidad. Para instalarlo sigue los seis pasos anteriores; comienza con un repositorio de pruebas propio. No publiques credenciales ni habilites instalaciones públicas hasta validar la integración real y fortalecer la operación de webhooks.
 
 ## Roadmap
 
-- [ ] Live GitHub App integration and webhook delivery validation
+- [x] Live GitHub App integration and webhook delivery validation (PR #1)
+- [x] Flutter fixture end-to-end scoring (PR #2; 80/100, presence-only)
+- [ ] Production verification of v0.2 after deployment
 - [ ] Durable jobs, deduplication, observability and rate-limit handling
 - [ ] Better framework detection and monorepo support
 - [ ] Architecture rules and dependency diagnostics with evidence
