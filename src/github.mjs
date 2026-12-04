@@ -10,7 +10,7 @@ export function appJwt(appId,key,now=Math.floor(Date.now()/1000)) {
   return input+'.'+createSign('RSA-SHA256').update(input).end().sign(key).toString('base64url');
 }
 export async function api(path,token,{method='GET',body,timeoutMs=12000,maxBytes=undefined}={}) {
-  const response=await fetch('https://api.github.com'+path,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'DevPulse','Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(timeoutMs)});
+  const response=await fetch('https://api.github.com'+path,{method,headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'X-GitHub-Api-Version':'2022-11-28','User-Agent':'DevPulse','Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
   if(!response.ok) throw new Error('GitHub API '+method+' returned '+response.status);
   if(maxBytes===undefined)return response.json();
   const chunks=[];let size=0;

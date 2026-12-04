@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
-import {appJwt,api,validSignature} from './github.mjs';
+import {appJwt,api} from './github.mjs';
+import {createWebhookHandler} from './webhook.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
@@ -8,14 +9,18 @@ import {inspectReview} from './review.mjs';
 const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080'}=process.env;
 if(!GITHUB_APP_ID||!WEBHOOK_SECRET||!GITHUB_PRIVATE_KEY_PATH) throw new Error('Missing GitHub App configuration');
 const key=readFileSync(GITHUB_PRIVATE_KEY_PATH,'utf8');
-async function handle(payload){
+async function handle(payload,jobKey){
   const {action,installation,repository,pull_request:pr}=payload;
   if(!['opened','reopened','synchronize'].includes(action)||!installation||!repository||!pr)return;
   // Installation may not have access to the head of a fork. Do not read or execute fork code.
   if(pr.head.repo?.id!==repository.id)return;
   const repo='/repos/'+encodeURIComponent(repository.owner.login)+'/'+encodeURIComponent(repository.name);
-  const {token}=await api('/app/installations/'+installation.id+'/access_tokens',appJwt(GITHUB_APP_ID,key),{method:'POST',body:{repository_ids:[repository.id]}});
-  const tree=await api(repo+'/git/trees/'+encodeURIComponent(pr.head.sha)+'?recursive=1',token);
+  const {token}=await api('/app/installations/'+installation.id+'/access_tokens',appJwt(GITHUB_APP_ID,key),{method:'POST',body:{repository_ids:[repository.id]},timeoutMs:3000,maxBytes:65536});
+  // Best-effort cross-restart deduplication. A concurrent instance may still race.
+  const checkName='DevPulse / Mobile hygiene';
+  const existing=await api(repo+'/commits/'+pr.head.sha+'/check-runs?filter=all&per_page=100&app_id='+encodeURIComponent(GITHUB_APP_ID)+'&check_name='+encodeURIComponent(checkName),token,{timeoutMs:3000,maxBytes:4000000});
+  if(existing.check_runs?.some(c=>c.external_id===jobKey&&c.name===checkName&&String(c.app?.id)===String(GITHUB_APP_ID)&&c.status==='completed'))return;
+  const tree=await api(repo+'/git/trees/'+encodeURIComponent(pr.head.sha)+'?recursive=1',token,{timeoutMs:5000,maxBytes:16000000});
   let summary='Repository tree is truncated; no score generated.';
   if(!tree.truncated){
     const inventory=analyzeRepository(tree.tree);
@@ -54,21 +59,13 @@ async function handle(payload){
     }
     summary=reportRepository(inventory);
   }
-  await api(repo+'/check-runs',token,{method:'POST',body:{name:'DevPulse / Mobile hygiene',head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}}});
+  await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
 }
-createServer(async(req,res)=>{
+const webhook=createWebhookHandler({secret:WEBHOOK_SECRET,handle,log:entry=>console.log(JSON.stringify(entry))});
+createServer({requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000,maxHeaderSize:16384},async(req,res)=>{
   if(serveDashboard(req,res))return;
-  const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':'text/plain; charset=utf-8'});res.end(msg);};
-  if(req.method==='GET'&&req.url==='/health')return finish(200,'ok');
-  if(req.method!=='POST'||req.url!=='/webhook')return finish(404,'Not found');
-  const chunks=[];let size=0;
-  try{
-    for await(const chunk of req){size+=chunk.length;if(size>2_000_000){finish(413,'Payload too large');return;}chunks.push(chunk);}
-    const raw=Buffer.concat(chunks);
-    if(!validSignature(raw,req.headers['x-hub-signature-256'],WEBHOOK_SECRET))return finish(401,'Invalid signature');
-    const event=req.headers['x-github-event'];
-    if(event!=='pull_request')return finish(200,'Ignored');
-    await handle(JSON.parse(raw.toString('utf8')));
-    return finish(200,'ok');
-  }catch(err){console.error(err.message);if(!res.headersSent)finish(500,'Processing failed');}
+  if(req.method==='GET'&&req.url==='/health'){
+    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});return res.end('ok');
+  }
+  await webhook(req,res);
 }).listen(Number(PORT),'0.0.0.0');
