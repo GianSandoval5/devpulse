@@ -10,6 +10,7 @@ import {createHistoryStore,optionalHistory} from './history.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
+import {parseCustomerConfig,createCustomer} from './customer.mjs';
 import {inspectReview} from './review.mjs';
 import {config,cloudClient,createQueue,createJobStore,createWorker} from './cloud-jobs.mjs';
 const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080',DEVPULSE_MODE='sync'}=process.env;
@@ -102,6 +103,7 @@ if(!['off','metrics'].includes(historyMode)||historyMode==='metrics'&&(DEVPULSE_
 const historyEnabled=historyMode==='metrics';
 const historyConsent=aiConfig(process.env.DEVPULSE_HISTORY_OPT_IN||'');
 const saveHistory=historyEnabled?createHistoryStore({request,settings}):null;
+const customer=createCustomer({config:parseCustomerConfig(process.env)});
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});
@@ -109,6 +111,7 @@ if(DEVPULSE_MODE==='worker'){
   const processJob=DEVPULSE_MODE==='queue'?createQueue({request,settings,workerUrl:process.env.DEVPULSE_WORKER_URL,invoker:process.env.DEVPULSE_TASK_INVOKER,log}):handle;
   const webhook=createWebhookHandler({secret:WEBHOOK_SECRET,handle:processJob,log});
   listener=async(req,res)=>{
+    if(await customer(req,res))return;
     if(serveDashboard(req,res))return;
     if(req.method==='GET'&&req.url==='/health'){
       res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});return res.end('ok');
