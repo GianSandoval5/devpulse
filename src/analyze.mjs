@@ -90,7 +90,7 @@ export function report(result) {
   });
   const arch=result.architecture;
   const structural=arch?'\n\n## Architecture Inspector\n\n'+arch.signals.map(s=>'- '+(s.detected?'🔎':'○')+' **'+s.label+'** — '+(s.detected?'Naming signals found':'Not observed')+'\n    - '+s.detail+(s.evidence.length?'\n'+s.evidence.map(p=>'    - '+String.fromCharCode(96)+safePath(p)+String.fromCharCode(96)).join('\n'):'')+'\n    - '+s.recommendation).join('\n')+'\n\n'+arch.note:'';
-  return 'Detected: '+result.framework+'\n\nRepository hygiene score: **'+result.score+'/100**\n\n'+lines.join('\n')+'\n\nPresence-only heuristic (20 points per signal). Matching files may be unrelated to the mobile project; Hygiene and architecture checks do not read file contents or execute code. Does not establish architecture quality, security, test coverage, or release readiness.'+structural+dependencyReport(result.dependencies);
+  return 'Detected: '+result.framework+'\n\nRepository hygiene score: **'+result.score+'/100**\n\n'+lines.join('\n')+'\n\nPresence-only heuristic (20 points per signal). Matching files may be unrelated to the mobile project; Hygiene and architecture checks do not read file contents or execute code. Does not establish architecture quality, security, test coverage, or release readiness.'+structural+dependencyReport(result.dependencies)+reviewReport(result.review);
 }
 
 function dependencyReport(d){
@@ -100,4 +100,12 @@ function dependencyReport(d){
  const counts=Object.entries(d.counts).map(([k,n])=>k+': '+n).join(' · ');
  const findings=d.findings.map(f=>'- '+(f.name?'**'+safePath(f.name)+'** ('+f.group+') — ':'')+f.recommendation).join('\n');
  return heading+'Manifest: '+d.manifest+' · '+d.total+' declaration(s) · '+d.status+'\n\n'+counts+(findings?'\n\n'+findings:'')+(d.omitted?'\n- '+d.omitted+' additional finding(s) omitted.':'')+'\n\n'+dependencyNote+(d.status==='partial'?' Unsupported YAML syntax was skipped; counts are incomplete.':'');
+}
+
+function reviewReport(r){
+ if(!r)return '';
+ const heading='\n\n## Code Review — deterministic preview\n\n';
+ if(r.status==='unavailable')return heading+'Diff unavailable or over the fetch limit. Review not performed.';
+ const findings=r.findings.map(f=>'- **'+f.rule+'** — '+String.fromCharCode(96)+safePath(f.path)+':'+f.line+String.fromCharCode(96)+' — '+f.message).join('\n');
+ return heading+'Status: '+r.status+' · '+r.inspected+' source file(s) inspected · '+r.added+' added line(s) examined.\n\nTest-file changes observed: '+(r.testsChanged?'yes':'no in returned files')+'.'+(findings?'\n\n'+findings:'\n\nNo matching signals in inspected lines.')+(r.omitted?'\n- '+r.omitted+' additional signals omitted.':'')+'\n\nDeterministic text heuristics, not AI, semantic analysis or a security scan. Missing findings do not establish safety; test-file changes do not establish coverage.';
 }

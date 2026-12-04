@@ -4,6 +4,7 @@ import {appJwt,api,validSignature} from './github.mjs';
 import {analyze,report} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
+import {inspectReview} from './review.mjs';
 const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080'}=process.env;
 if(!GITHUB_APP_ID||!WEBHOOK_SECRET||!GITHUB_PRIVATE_KEY_PATH) throw new Error('Missing GitHub App configuration');
 const key=readFileSync(GITHUB_PRIVATE_KEY_PATH,'utf8');
@@ -31,6 +32,16 @@ async function handle(payload){
           else result.dependencies=inspectDependencies(result.framework,new TextDecoder('utf-8',{fatal:true}).decode(bytes));
         }catch{result.dependencies={status:'unavailable',manifest};}
       }else if(entry)result.dependencies={status:'too-large',manifest};
+    }
+    if(result.framework){
+      result.review={status:'unavailable'};
+      // Compare immutable PR base/head SHA, not a moving pull-request file list.
+      if(/^[a-f0-9]{40}$/.test(pr.base?.sha||'')&&/^[a-f0-9]{40}$/.test(pr.head?.sha||'')){
+        try{
+          const diff=await api(repo+'/compare/'+pr.base.sha+'...'+pr.head.sha+'?per_page=1',token,{timeoutMs:3000,maxBytes:1500000});
+          result.review=inspectReview(diff.files);
+        }catch{ /* Advisory section unavailable; preserve existing diagnostics. */ }
+      }
     }
     summary=report(result);
   }

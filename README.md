@@ -20,6 +20,10 @@ Six independent structural naming signals (Clean Architecture, Feature First, MV
 
 Optional browser-local manifest inspection and GitHub Checks read a single regular root manifest (package.json or pubspec.yaml) from the PR head tree, at most 128 KiB. Reports classify declared versions and sources, identify unconstrained declarations and overrides, and cap findings. Raw specifier values, URLs and manifest contents are not published. JSON is parsed natively; Dart support is a conservative block-mapping subset of YAML, with partial/invalid statuses rather than claims of complete parsing. No dependency installation, registry requests, resolved versions, or vulnerability scanning. A bounded manifest fetch failure does not prevent structural reporting. Existing app permissions suffice.
 
+## v0.7 — Code Review foundation
+
+GitHub Checks can inspect a bounded immutable base/head comparison on supported mobile PRs. Only added lines in eligible mobile source paths are searched for debug logging, TODO/FIXME, dynamic evaluation and cleartext HTTP naming signals. Reports contain bounded path/line evidence and fixed recommendations, never source snippets. Test-file changes are advisory only. Missing or oversized patches and incomplete comparisons are reported as partial/unavailable; the existing hygiene report is preserved. The browser demo does not fetch diffs. No generative AI is enabled. Before any Vertex AI integration, require explicit repository opt-in, scoped service identity, budget/rate limits, redaction and data-handling review, untrusted-input isolation, schema-validated output, and tests. Do not send private code to an external model by default.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
@@ -44,6 +48,8 @@ DevPulse es una integración experimental para revisar señales básicas de mant
 - [ ] Better framework detection and monorepo support
 - [x] Architecture naming signals with evidence (v0.5 source)
 - [x] Initial manifest-based dependency diagnostics (v0.6 source)
+- [x] Deterministic PR review foundation (v0.7 source)
+- [ ] Opt-in AI review, privacy review and cost limits
 - [ ] Full YAML parsing, resolved dependency and vulnerability analysis, content-based architecture rules
 - [ ] Public beta and Marketplace listing when eligible
 
