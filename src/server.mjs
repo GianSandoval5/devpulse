@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {appJwt,api,validSignature} from './github.mjs';
 import {analyze,report} from './analyze.mjs';
+import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
 const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080'}=process.env;
 if(!GITHUB_APP_ID||!WEBHOOK_SECRET||!GITHUB_PRIVATE_KEY_PATH) throw new Error('Missing GitHub App configuration');
@@ -14,7 +15,25 @@ async function handle(payload){
   const repo='/repos/'+encodeURIComponent(repository.owner.login)+'/'+encodeURIComponent(repository.name);
   const {token}=await api('/app/installations/'+installation.id+'/access_tokens',appJwt(GITHUB_APP_ID,key),{method:'POST',body:{repository_ids:[repository.id]}});
   const tree=await api(repo+'/git/trees/'+encodeURIComponent(pr.head.sha)+'?recursive=1',token);
-  const summary=tree.truncated?'Repository tree is truncated; no score generated.':report(analyze(tree.tree));
+  let summary='Repository tree is truncated; no score generated.';
+  if(!tree.truncated){
+    const result=analyze(tree.tree);
+    if(result.framework){
+      const manifest=result.framework==='Flutter candidate'?'pubspec.yaml':'package.json';
+      const entry=tree.tree.find(e=>e.path===manifest&&e.type==='blob'&&['100644','100755'].includes(e.mode));
+      result.dependencies={status:'not-provided',manifest};
+      if(entry&&Number.isSafeInteger(entry.size)&&entry.size>=0&&entry.size<=MAX_MANIFEST_BYTES&&/^[a-f0-9]{40}$/.test(entry.sha)){
+        try{
+          const blob=await api(repo+'/git/blobs/'+entry.sha,token,{timeoutMs:3000});
+          if(blob.encoding!=='base64'||typeof blob.content!=='string'||blob.content.length>MAX_MANIFEST_BYTES*2)throw Error('Invalid manifest blob');
+          const bytes=Buffer.from(blob.content,'base64');
+          if(bytes.length>MAX_MANIFEST_BYTES)result.dependencies={status:'too-large',manifest};
+          else result.dependencies=inspectDependencies(result.framework,new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+        }catch{result.dependencies={status:'unavailable',manifest};}
+      }else if(entry)result.dependencies={status:'too-large',manifest};
+    }
+    summary=report(result);
+  }
   await api(repo+'/check-runs',token,{method:'POST',body:{name:'DevPulse / Mobile hygiene',head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}}});
 }
 createServer(async(req,res)=>{
