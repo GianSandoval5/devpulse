@@ -24,6 +24,10 @@ Optional browser-local manifest inspection and GitHub Checks read a single regul
 
 GitHub Checks can inspect a bounded immutable base/head comparison on supported mobile PRs. Only added lines in eligible mobile source paths are searched for debug logging, TODO/FIXME, dynamic evaluation and cleartext HTTP naming signals. Reports contain bounded path/line evidence and fixed recommendations, never source snippets. Test-file changes are advisory only. Missing or oversized patches and incomplete comparisons are reported as partial/unavailable; the existing hygiene report is preserved. The browser demo does not fetch diffs. No generative AI is enabled. Before any Vertex AI integration, require explicit repository opt-in, scoped service identity, budget/rate limits, redaction and data-handling review, untrusted-input isolation, schema-validated output, and tests. Do not send private code to an external model by default.
 
+## v0.8 — Monorepo Support
+
+Detects up to four Flutter/React Native candidates at manifest-bearing directory scopes. Every regular file belongs to its nearest manifest-bearing ancestor, including unsupported packages; nested projects cannot inflate parent scores. Each candidate receives a separate hygiene/architecture report. GitHub Checks fetch bounded per-project manifests and scope a single immutable diff comparison; the browser lets users switch between candidates and export the complete inventory. Manual manifest text is accepted only for single-candidate input. No aggregate score, shared CI/lockfile inheritance, workspace dependency graph, or guaranteed framework identification. Vendor/build/generated scopes are excluded. Ambiguous and omitted candidates are explicitly reported.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
@@ -45,7 +49,8 @@ DevPulse es una integración experimental para revisar señales básicas de mant
 - [x] Automatic deployment and v0.4 HTTP smoke checks (run 47237300715)
 - [ ] Verify v0.5 architecture signals in production
 - [ ] Durable jobs, deduplication, observability and rate-limit handling
-- [ ] Better framework detection and monorepo support
+- [x] Bounded manifest-scope monorepo discovery (v0.8 source)
+- [ ] Workspace-aware shared configuration and dependency graph
 - [x] Architecture naming signals with evidence (v0.5 source)
 - [x] Initial manifest-based dependency diagnostics (v0.6 source)
 - [x] Deterministic PR review foundation (v0.7 source)

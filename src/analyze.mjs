@@ -109,3 +109,54 @@ function reviewReport(r){
  const findings=r.findings.map(f=>'- **'+f.rule+'** — '+String.fromCharCode(96)+safePath(f.path)+':'+f.line+String.fromCharCode(96)+' — '+f.message).join('\n');
  return heading+'Status: '+r.status+' · '+r.inspected+' source file(s) inspected · '+r.added+' added line(s) examined.\n\nTest-file changes observed: '+(r.testsChanged?'yes':'no in returned files')+'.'+(findings?'\n\n'+findings:'\n\nNo matching signals in inspected lines.')+(r.omitted?'\n- '+r.omitted+' additional signals omitted.':'')+'\n\nDeterministic text heuristics, not AI, semantic analysis or a security scan. Missing findings do not establish safety; test-file changes do not establish coverage.';
 }
+
+// Assign each file to its nearest manifest-bearing ancestor, including non-mobile packages.
+// This prevents nested packages from contributing signals to their parent.
+const MAX_PROJECTS=4;
+const ignoredRoot=/(?:^|\/)(?:node_modules|vendor|build|dist|\.dart_tool|\.git|Pods|generated)(?:\/|$)/;
+const regular=e=>e&&e.type==='blob'&&(!e.mode||['100644','100755'].includes(e.mode))&&typeof e.path==='string'&&!e.path.split('/').some(p=>!p||p==='.'||p==='..');
+export function projectScope(path,boundaries){
+ const parts=path.split('/');
+ while(parts.length>1){
+  parts.pop();
+  const root=parts.join('/');
+  if(boundaries.has(root))return root;
+ }
+ return boundaries.has('')?'':null;
+}
+export function analyzeRepository(entries){
+ const valid=entries.filter(e=>regular(e)&&!ignoredRoot.test(e.path));
+ const scopes=new Map();
+ for(const e of valid){
+  if(!/(?:^|\/)(?:pubspec\.yaml|package\.json)$/.test(e.path))continue;
+  const root=e.path.includes('/')?e.path.slice(0,e.path.lastIndexOf('/')):'';
+  if(!scopes.has(root))scopes.set(root,[]);
+ }
+ for(const e of valid){
+  const root=projectScope(e.path,scopes);
+  if(root!==null)scopes.get(root).push({...e,path:root?e.path.slice(root.length+1):e.path});
+ }
+ const projects=[];let ambiguous=0,omitted=0;
+ for(const root of [...scopes.keys()].sort()){
+  const result=analyze(scopes.get(root));
+  if(result.reason==='ambiguous'){ambiguous++;continue;}
+  if(!result.framework)continue;
+  if(projects.length>=MAX_PROJECTS){omitted++;continue;}
+  projects.push({root:root||'.',result});
+ }
+ return {projects,boundaries:[...scopes.keys()],ambiguous,omitted};
+}
+export function reportRepository(repository){
+ const {projects,ambiguous,omitted}=repository;
+ if(!projects.length)return 'No supported mobile project detected in manifest-bearing scopes.'+(ambiguous?' '+ambiguous+' ambiguous scope(s) excluded.':'');
+ const note='Project-local file-presence scores only. Shared workspace lockfiles, root CI and configuration are not inherited by nested projects. No aggregate score.';
+ const scopeNote=(ambiguous?' '+ambiguous+' ambiguous scope(s) excluded.':'')+(omitted?' '+omitted+' additional mobile candidate(s) omitted by the four-project limit.':'');
+ if(projects.length===1&&projects[0].root==='.'&&!ambiguous&&!omitted)return report(projects[0].result);
+ let output='## Mobile project inventory\n\n'+projects.length+' candidate(s) reported.'+scopeNote+'\n\n'+note;
+ for(const {root,result} of projects){
+  const block='\n\n---\n\n## Project: '+String.fromCharCode(96)+safePath(root)+String.fromCharCode(96)+'\n\n'+report(result);
+  if(output.length+block.length>58000){output+='\n\nAdditional project detail omitted because the report size limit was reached.';break;}
+  output+=block;
+ }
+ return output;
+}
