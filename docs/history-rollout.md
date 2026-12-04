@@ -1,0 +1,16 @@
+# Analysis History — private foundation
+
+Disabled by default. DEVPULSE_HISTORY=metrics requires private worker and Community quota enforcement; only a currently valid Professional grant AND an originally reserved Professional analysis are eligible. DEVPULSE_HISTORY_OPT_IN is an independent list of installation/repository ID string pairs (same syntax as AI consent). AI consent is not history consent. Obtain explicit repository administrator authorization before enabling. No historical data is exposed through the gateway or browser analyzer.
+
+A record is created after a successful GitHub Check publication, for supported non-truncated mobile inventories only. Document path analysisHistory/{installation}_{repository}_{jobKey}; schema and score version 1. Contains installation/repository IDs, PR number, head SHA, Check ID, UTC recording and expiry timestamps, bounded per-project score and fixed signals, dependency/review statuses and counters, omitted/ambiguous counts, and validated AI category IDs (if any). Scoped SHA-256 project root keys are pseudonymous, not anonymous; no raw roots, filenames, manifests, package names, source, diffs, tokens or model prose. Null metrics mean unavailable. Scores are presence-only, not quality certification; no aggregate monorepo score. Comparisons must match installation, repo, project key and score version; branch/PR comparisons can differ and are not necessarily main-branch trends.
+
+Writes use create-only precondition and verify identity on conflict. Replays never overwrite. History is best effort; a write failure, worker time budget, retry after publication, expired grant or missing consent may produce a gap. No backfill, no automatic recovery, no claim of complete history. History errors do not invalidate a published Check. Existing admission cap bounds write volume; storage and reads may incur charges.
+
+## Private activation
+1. Verify v0.9.7 deployment; leave AI configuration unchanged.
+2. Configure expiresAt TTL on collection group analysisHistory in devpulse-jobs; verify ACTIVE. Records expire 90 days after creation, deletion is asynchronous.
+3. Obtain separate consent and active temporary Professional grant for synthetic test. Stage worker revision with DEVPULSE_HISTORY=metrics and DEVPULSE_HISTORY_OPT_IN exact pair, inspect config and readiness, explicitly promote traffic. Do not grant gateway Firestore access. No new IAM required for existing worker writer.
+4. Run synthetic PR, compare document fields with Check, validate duplicate suppression, opt-out, Community exclusion and tenant separation. Disable history with a new staged revision and explicit promotion; disabling stops new records, does not delete old ones.
+5. Before public use: authenticated GitHub user identity and current per-repository authorization on every read, installation isolation, entitlement checks, pagination/rate limits, retention/deletion requests and uninstall handling. No customer read API or trend visualization exists yet. Do not expose Firestore directly to clients. Review privacy and billing.
+
+AI private smoke evidence: Check 144830664688, Firestore aiUsage count 1 after task replay was accepted; no additional Check observed. Worker duplicate log was not visible in screenshot; task completion and failure retry scenarios still pending.

@@ -6,6 +6,7 @@ import {createTelemetry} from './telemetry.mjs';
 import {createQuotaStore,quotaSummary} from './quota.mjs';
 import {createSubscriptionManager,planName} from './subscriptions.mjs';
 import {aiConfig,createAiBudget,createAiPrioritizer,optionalAi} from './ai.mjs';
+import {createHistoryStore,optionalHistory} from './history.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
@@ -37,6 +38,7 @@ async function handle(payload,jobKey){
   if(admission)log({event:admission.reused?'quota_reused':'quota_reserved'});
   const tree=await api(repo+'/git/trees/'+encodeURIComponent(pr.head.sha)+'?recursive=1',token,{timeoutMs:5000,maxBytes:16000000});
   let summary='Repository tree is truncated; no score generated.';
+  let historyInventory=null,historyPriorities=[];
   if(!tree.truncated){
     const inventory=analyzeRepository(tree.tree,admission?{maxProjects:admission.maxProjects}:undefined);
     const scopes=new Set(inventory.boundaries);
@@ -73,10 +75,12 @@ async function handle(payload,jobKey){
       }
     }
     summary=reportRepository(inventory);
-    if(aiEnabled)summary+=await optionalAi({payload,key:jobKey,admission,inventory,consented,resolvePlan,reserve:reserveAi,prioritize,log,started});
+    historyInventory=inventory;
+    if(aiEnabled)summary+=await optionalAi({payload,key:jobKey,admission,inventory,consented,resolvePlan,reserve:reserveAi,prioritize:async signals=>{const ids=await prioritize(signals);historyPriorities=ids;return ids;},log,started});
   }
   if(admission)summary+='\n\n'+planName(admission.plan)+' usage: one reserved job for '+admission.month+' (UTC). Retries reuse the reservation.';
-  await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
+  const published=await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
+  if(historyEnabled)await optionalHistory({payload,key:jobKey,inventory:historyInventory,priorities:historyPriorities,checkId:published.id,admission,consented:historyConsent,resolvePlan,store:saveHistory,log,started});
 }
 const log=createTelemetry({mode:DEVPULSE_MODE});
 const settings=DEVPULSE_MODE==='sync'?null:config(process.env);
@@ -93,6 +97,11 @@ const aiEnabled=aiMode==='signals';
 const consented=aiConfig(process.env.DEVPULSE_AI_OPT_IN||'');
 const reserveAi=aiEnabled?createAiBudget({request,settings}):null;
 const prioritize=aiEnabled?createAiPrioritizer({request,settings}):null;
+const historyMode=process.env.DEVPULSE_HISTORY||'off';
+if(!['off','metrics'].includes(historyMode)||historyMode==='metrics'&&(DEVPULSE_MODE!=='worker'||quotaMode!=='community'))throw Error('Invalid history mode');
+const historyEnabled=historyMode==='metrics';
+const historyConsent=aiConfig(process.env.DEVPULSE_HISTORY_OPT_IN||'');
+const saveHistory=historyEnabled?createHistoryStore({request,settings}):null;
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});
