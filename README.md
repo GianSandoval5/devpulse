@@ -52,6 +52,10 @@ Optional worker-side atomic monthly admission counters, job reservations, projec
 
 Community quotas remain active. Optional short-lived administrator grants allow bounded Professional testing without billing; no grants are enabled by default. Shared monthly usage survives plan changes; old reservations retain the original plan. The public `/plans` page is a clearly labeled preview, not a checkout. Marketplace reconciliation, actual paid activation and AI remain pending. See [freemium](docs/freemium.md).
 
+## v0.9.6 — Optional AI signal priorities
+
+Disabled by default. Professional private grants plus explicit installation/repository opt-in are required. Gemini ranks fixed categories from bounded signal counts, never source or paths. One reserved provider attempt per job, 50 attempts per installation/month and 100 globally during private testing. Failed attempts count; no model retries. Fixed recommendation text, validated enum output and deterministic fallback. See [AI rollout](docs/ai-rollout.md). No AI or billing activation in CI.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.

@@ -23,11 +23,16 @@ export function cloudClient({fetcher=fetch,now=Date.now}={}){
   if(typeof t.access_token!=='string'||!Number.isFinite(t.expires_in))throw Error('Invalid cloud identity');
   cache={value:t.access_token,expires:now()+1000*t.expires_in};return cache.value;
  }
- return async(url,method='GET',body)=>{
+ return async(url,method='GET',body,{timeoutMs=4000,maxBytes=undefined}={})=>{
   const bearer=await token();
-  const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(4000)});
+  const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(timeoutMs)});
   if(!r.ok)return {status:r.status};
-  return {status:r.status,data:r.status===204?null:await r.json()};
+  if(r.status===204)return {status:r.status,data:null};
+  if(maxBytes===undefined)return {status:r.status,data:await r.json()};
+  const reader=r.body.getReader(),chunks=[];let size=0;
+  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>maxBytes){await reader.cancel();throw Error('Cloud response exceeds limit');}chunks.push(value);}}
+  finally{reader.releaseLock();}
+  return {status:r.status,data:JSON.parse(Buffer.concat(chunks).toString('utf8'))};
  };
 }
 export function createQueue({request,settings,workerUrl,invoker,log=()=>{}}){
