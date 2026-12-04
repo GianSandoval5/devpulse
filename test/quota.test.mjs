@@ -51,3 +51,24 @@ test('project cap preserves default browser limit and reports omitted projects',
  const files=Array.from({length:4},(_,i)=>['apps/a'+i+'/pubspec.yaml','apps/a'+i+'/lib/main.dart']).flat().map(path=>({type:'blob',path}));
  const r=analyzeRepository(files,{maxProjects:2});assert.equal(r.projects.length,2);assert.equal(r.omitted,2);assert.match(reportRepository(r),/2-project limit/);assert.equal(analyzeRepository(files).projects.length,4);
 });
+
+test('server-side Pro upgrade keeps usage, downgrade applies original Community limits',async()=>{
+ const m=mock();let plan='community';
+ const s=createQuotaStore({request:m.request,settings,now:()=>Date.UTC(2026,11,4),resolvePlan:()=>plan});
+ await reserve(s,payload(1,2));await reserve(s,payload(2,3));
+ plan='professional';const pro=await reserve(s,payload(3,4));assert.equal(pro.plan,'professional');assert.equal(pro.maxProjects,4);assert.equal(pro.remainingAnalyses,997);
+ plan='community';assert.equal((await reserve(s,payload(4,4))).reason,'monthly-repository-limit');
+ const r=await reserve(s,payload(3,4));assert.equal(r.reused,true);assert.equal(r.plan,'professional');assert.equal(r.maxProjects,4);
+ assert.equal((await reserve(s,payload(5,2))).allowed,true);assert.equal(m.docs.get('quotaUsage/2026-12_1').fields.analyses.integerValue,'4');
+});
+test('professional quota remains bounded and cannot bypass service cap',async()=>{
+ const m=mock(),s=createQuotaStore({request:m.request,settings,globalLimit:2,resolvePlan:()=> 'professional'});
+ assert.equal((await reserve(s,payload(1))).remainingAnalyses,999);
+ assert.equal((await reserve(s,payload(2))).remainingAnalyses,998);
+ assert.equal((await reserve(s,payload(3))).reason,'service-capacity-limit');
+ assert.match(quotaSummary({allowed:false,plan:'professional',reason:'monthly-analysis-limit'}),/1000 analysis/);
+});
+test('unknown server plan cannot grant usage',async()=>{
+ const m=mock(),s=createQuotaStore({request:m.request,settings,resolvePlan:()=> 'unlimited'});
+ await assert.rejects(reserve(s,payload()));assert.equal(m.docs.size,0);
+});
