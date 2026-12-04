@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {appJwt,api,validSignature} from './github.mjs';
 import {analyze,report} from './analyze.mjs';
+import {serveDashboard} from './dashboard.mjs';
 const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080'}=process.env;
 if(!GITHUB_APP_ID||!WEBHOOK_SECRET||!GITHUB_PRIVATE_KEY_PATH) throw new Error('Missing GitHub App configuration');
 const key=readFileSync(GITHUB_PRIVATE_KEY_PATH,'utf8');
@@ -17,6 +18,7 @@ async function handle(payload){
   await api(repo+'/check-runs',token,{method:'POST',body:{name:'DevPulse / Mobile hygiene',head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}}});
 }
 createServer(async(req,res)=>{
+  if(serveDashboard(req,res))return;
   const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':'text/plain; charset=utf-8'});res.end(msg);};
   if(req.method==='GET'&&req.url==='/health')return finish(200,'ok');
   if(req.method!=='POST'||req.url!=='/webhook')return finish(404,'Not found');

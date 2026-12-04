@@ -8,6 +8,10 @@ On same-repository pull requests, DevPulse reads the Git tree through GitHub RES
 
 This is not a security scan, architectural audit, test coverage measurement, or production readiness certificate. Fork PRs, unsupported root layouts, ambiguous mixed framework markers and truncated trees are not scored. Monorepos are not reliably supported. Matching files may be unrelated to the mobile project. The prototype processes webhooks synchronously; durable queue, replay protection/idempotency, load testing and end-to-end GitHub verification are required before public rollout.
 
+## v0.4 — Interactive dashboard
+
+The public root page offers a browser-local file-path explorer with Flutter and React Native examples, evidence, and Markdown export. It shares the same analyzer as the webhook, does not fetch repositories or store user inputs, and does not expose private repository history. The GitHub App remains private. The explorer accepts regular file paths only and does not inspect file contents.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
@@ -25,7 +29,8 @@ DevPulse es una integración experimental para revisar señales básicas de mant
 
 - [x] Live GitHub App integration and webhook delivery validation (PR #1)
 - [x] Flutter fixture end-to-end scoring (PR #2; 80/100, presence-only)
-- [ ] Production verification of v0.2 after deployment
+- [x] Production verification of v0.2 after deployment (check 144716506186)
+- [ ] Verify automatic deployment and v0.4 dashboard in production
 - [ ] Durable jobs, deduplication, observability and rate-limit handling
 - [ ] Better framework detection and monorepo support
 - [ ] Architecture rules and dependency diagnostics with evidence
