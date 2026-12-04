@@ -30,7 +30,7 @@ export function cloudClient({fetcher=fetch,now=Date.now}={}){
   return {status:r.status,data:r.status===204?null:await r.json()};
  };
 }
-export function createQueue({request,settings,workerUrl,invoker}){
+export function createQueue({request,settings,workerUrl,invoker,log=()=>{}}){
  const target=new URL(workerUrl);
  if(target.protocol!=='https:'||!target.hostname.endsWith('.run.app')||target.pathname!=='/'||target.username||target.password||target.port||target.search||target.hash)throw Error('Invalid worker URL');
  if(!/^[a-z][a-z0-9-]+@[a-z][a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(invoker||'')||!invoker.endsWith('@'+settings.project+'.iam.gserviceaccount.com'))throw Error('Invalid task identity');
@@ -40,8 +40,12 @@ export function createQueue({request,settings,workerUrl,invoker}){
   // Auto-generated task IDs allow legitimate redelivery after retry exhaustion.
   // Distributed duplicate suppression is the worker's responsibility.
   const body={task:{dispatchDeadline:'60s',httpRequest:{httpMethod:'POST',url:target.origin+'/internal/jobs',headers:{'Content-Type':'application/json'},oidcToken:{serviceAccountEmail:invoker,audience:target.origin},body:Buffer.from(JSON.stringify(job)).toString('base64')}}};
-  const r=await request('https://cloudtasks.googleapis.com/v2/'+parent+'/tasks','POST',body);
-  if(r.status<200||r.status>=300)throw Error('Queue acceptance failed');
+  const start=Date.now();
+  try{
+   const r=await request('https://cloudtasks.googleapis.com/v2/'+parent+'/tasks','POST',body);
+   if(r.status<200||r.status>=300)throw Error('Queue acceptance failed');
+   log({event:'queue_accepted',durationMs:Date.now()-start});
+  }catch(err){log({event:'queue_failed',durationMs:Date.now()-start});throw err;}
  };
 }
 const asString=v=>({stringValue:v});
@@ -81,23 +85,24 @@ export function createWorker({store,handle,log=()=>{},maxBody=8192}){
   const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});res.end(msg);};
   if(req.method==='GET'&&req.url==='/health')return finish(200,'ok');
   if(req.method!=='POST'||req.url!=='/internal/jobs')return finish(404,'Not found');
+  const start=Date.now();let stage='request';
   // This handler MUST be deployed only on a separate IAM-protected Cloud Run service.
   // Task headers are not authentication. Cloud Run authenticates the invoker before this code.
   try{
    const chunks=[];let bytes=0;
    for await(const chunk of req.iterator({destroyOnReturn:false})){
-    bytes+=chunk.length;if(bytes>maxBody)return finish(413,'Payload too large');chunks.push(chunk);
+    bytes+=chunk.length;if(bytes>maxBody){log({event:'worker_invalid'});return finish(413,'Payload too large');}chunks.push(chunk);
    }
    let job;
-   try{const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));job=minimalJob(value.payload,value.key);}catch{return finish(400,'Invalid job');}
-   const claim=await store.claim(job.key);
-   if(claim.state==='completed')return finish(200,'Already processed');
-   if(claim.state!=='claimed')return finish(503,'Lease busy');
-   try{await handle(job.payload,job.key);}
+   try{const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));job=minimalJob(value.payload,value.key);}catch{log({event:'worker_invalid'});return finish(400,'Invalid job');}
+   stage='claim';const claim=await store.claim(job.key);
+   if(claim.state==='completed'){log({event:'worker_duplicate',durationMs:Date.now()-start});return finish(200,'Already processed');}
+   if(claim.state!=='claimed'){log({event:'worker_busy',durationMs:Date.now()-start});return finish(503,'Lease busy');}
+   stage='analysis';try{await handle(job.payload,job.key);}
    catch{await store.finish(job.key,claim.version,false);throw Error('Analysis failed');}
    // If the Check succeeded but this write fails, retry reconciles the Check via external_id.
-   await store.finish(job.key,claim.version,true);
-   log({event:'worker_completed'});return finish(200,'ok');
-  }catch{log({event:'worker_failed'});if(!res.headersSent&&!res.destroyed)return finish(503,'Retry later');}
+   stage='persist';await store.finish(job.key,claim.version,true);
+   log({event:'worker_completed',durationMs:Date.now()-start});return finish(200,'ok');
+  }catch{log({event:'worker_failed',stage,durationMs:Date.now()-start});if(!res.headersSent&&!res.destroyed)return finish(503,'Retry later');}
  };
 }

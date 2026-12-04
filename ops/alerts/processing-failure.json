@@ -1,0 +1,27 @@
+{
+  "displayName": "DevPulse — processing failures",
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Queue or worker failure",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_revision\" AND resource.labels.project_id=\"devpulse-mobile\" AND resource.labels.location=\"us-east1\" AND ((resource.labels.service_name=\"devpulse-api\" AND jsonPayload.event=\"queue_failed\") OR (resource.labels.service_name=\"devpulse-worker\" AND jsonPayload.event=\"worker_failed\"))"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": {
+      "period": "900s"
+    },
+    "autoClose": "3600s"
+  },
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "A queue submission or worker attempt failed. Inspect Cloud Logging and queue status; individual attempts may recover automatically. See docs/operations.md. No repository identifiers are attached."
+  },
+  "userLabels": {
+    "app": "devpulse",
+    "managed_by": "manual_setup"
+  }
+}

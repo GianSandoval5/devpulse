@@ -40,6 +40,10 @@ Optional queue and worker service modes, with synchronous mode still the default
 
 The deployment workflow stages the existing private worker and public queue gateway using one immutable image digest, checks readiness and worker privacy, then promotes worker first. Existing IAM and secrets remain unchanged. Requires the deployer actAs binding on the worker identity. See [deployment](docs/deployment.md). No public launch.
 
+## v0.9.3 — Monitoring & Observability
+
+Allowlisted structured gateway/worker events distinguish queue acceptance, worker completion, duplicate, busy and failed attempts. Error logs include only bounded stages/durations, not source or identifiers. Administrator-reviewed alert templates target processing failures and sustained Cloud Tasks backlog. See [operations](docs/operations.md); notification channels and live alerts require separate configuration. No public operational endpoint or new runtime permissions.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.

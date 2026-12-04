@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {appJwt,api} from './github.mjs';
 import {createWebhookHandler} from './webhook.mjs';
+import {createTelemetry} from './telemetry.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
@@ -64,14 +65,14 @@ async function handle(payload,jobKey){
   }
   await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
 }
-const log=entry=>console.log(JSON.stringify(entry));
+const log=createTelemetry({mode:DEVPULSE_MODE});
 const settings=DEVPULSE_MODE==='sync'?null:config(process.env);
 const request=DEVPULSE_MODE==='sync'?null:cloudClient();
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});
 }else{
-  const processJob=DEVPULSE_MODE==='queue'?createQueue({request,settings,workerUrl:process.env.DEVPULSE_WORKER_URL,invoker:process.env.DEVPULSE_TASK_INVOKER}):handle;
+  const processJob=DEVPULSE_MODE==='queue'?createQueue({request,settings,workerUrl:process.env.DEVPULSE_WORKER_URL,invoker:process.env.DEVPULSE_TASK_INVOKER,log}):handle;
   const webhook=createWebhookHandler({secret:WEBHOOK_SECRET,handle:processJob,log});
   listener=async(req,res)=>{
     if(serveDashboard(req,res))return;
