@@ -33,3 +33,32 @@ test('v0.2 sanitizes untrusted path text for Markdown',()=>{
 test('v0.2 recognizes Metro mjs marker',()=>{
   assert.match(analyze(files('package.json','metro.config.mjs')).framework,/React Native/);
 });
+
+test('v0.5 detects coherent named layers and feature scope without changing hygiene score',()=>{
+ const r=analyze(files('pubspec.yaml','lib/main.dart','lib/features/login/domain/user.dart','lib/features/login/data/user.dart','lib/features/login/presentation/login.dart'));
+ const s=id=>r.architecture.signals.find(x=>x.id===id);
+ assert.equal(r.score,0);assert.equal(s('clean').detected,true);assert.equal(s('features').detected,true);assert.equal(s('layers').detected,true);assert.equal(s('clean').evidence.length,3);assert.match(report(r),/Architecture Inspector/);assert.match(report(r),/No imports/);
+});
+test('v0.5 does not combine unrelated feature layers',()=>{
+ const r=analyze(files('pubspec.yaml','lib/main.dart','lib/features/a/domain/a.dart','lib/features/b/data/b.dart','lib/features/c/presentation/c.dart'));
+ assert.equal(r.architecture.signals.find(s=>s.id==='clean').detected,false);
+ assert.equal(r.architecture.signals.find(s=>s.id==='layers').detected,false);
+});
+test('v0.5 detects React Native MVVM, state and DI naming',()=>{
+ const r=analyze(files('package.json','metro.config.js','src/models/user.ts','src/views/UserView.tsx','src/viewmodels/UserViewModel.ts','src/store/user.ts','src/di/container.ts'));
+ for(const id of ['mvvm','state','di'])assert.equal(r.architecture.signals.find(s=>s.id===id).detected,true);
+});
+test('v0.5 ignores generated, non-source, test and symlink paths',()=>{
+ const r=analyze([...files('pubspec.yaml','lib/main.dart','lib/features/a/domain/a.g.dart','lib/features/a/data/a_test.dart','lib/features/a/presentation/readme.md','lib/generated/di/container.dart','lib/test/bloc/a.dart'),{type:'blob',mode:'120000',path:'lib/di/injection.dart'}]);
+ assert.equal(r.architecture.sourceCount,1);assert.ok(r.architecture.signals.every(s=>!s.detected));
+});
+test('v0.5 caps evidence and preserves unsupported and ambiguous behavior',()=>{
+ const r=analyze(files('pubspec.yaml','lib/main.dart',...Array.from({length:12},(_,i)=>'lib/features/f'+i+'/state/a.dart')));
+ assert.equal(r.architecture.signals.find(s=>s.id==='features').evidence.length,3);
+ assert.equal(analyze(files('package.json')).architecture,undefined);
+ assert.equal(analyze(files('package.json','metro.config.js','pubspec.yaml','lib/main.dart')).architecture,undefined);
+});
+test('v0.5 does not count prototype names as layers or asset/test fixtures',()=>{
+ const r=analyze(files('pubspec.yaml','lib/main.dart','lib/constructor/a.dart','lib/__tests__/di/a.dart','lib/features/a/assets/domain/readme.md'));
+ assert.ok(r.architecture.signals.every(s=>!s.detected));
+});

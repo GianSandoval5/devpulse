@@ -12,6 +12,10 @@ This is not a security scan, architectural audit, test coverage measurement, or 
 
 The public root page offers a browser-local file-path explorer with Flutter and React Native examples, evidence, and Markdown export. It shares the same analyzer as the webhook, does not fetch repositories or store user inputs, and does not expose private repository history. The GitHub App remains private. The explorer accepts regular file paths only and does not inspect file contents.
 
+## v0.5 — Architecture Inspector
+
+Six independent structural naming signals (Clean Architecture, Feature First, MVVM, layer separation, state management and dependency injection) are reported in GitHub Checks, the browser explorer and Markdown exports. Clean Architecture requires domain, data and presentation/UI evidence in a common directory scope. Generated and test files are excluded from structural evidence. Evidence is capped at three paths per signal. These are naming heuristics, not architectural validation; dependency direction, actual imports, state behavior and DI lifetimes are not examined. No architecture score is assigned; the existing hygiene score is unchanged. Monorepos remain unsupported.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
@@ -30,10 +34,12 @@ DevPulse es una integración experimental para revisar señales básicas de mant
 - [x] Live GitHub App integration and webhook delivery validation (PR #1)
 - [x] Flutter fixture end-to-end scoring (PR #2; 80/100, presence-only)
 - [x] Production verification of v0.2 after deployment (check 144716506186)
-- [ ] Verify automatic deployment and v0.4 dashboard in production
+- [x] Automatic deployment and v0.4 HTTP smoke checks (run 47237300715)
+- [ ] Verify v0.5 architecture signals in production
 - [ ] Durable jobs, deduplication, observability and rate-limit handling
 - [ ] Better framework detection and monorepo support
-- [ ] Architecture rules and dependency diagnostics with evidence
+- [x] Architecture naming signals with evidence (v0.5 source)
+- [ ] Content-based architecture rules and dependency diagnostics
 - [ ] Public beta and Marketplace listing when eligible
 
 MIT license.
