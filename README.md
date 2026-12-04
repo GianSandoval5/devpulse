@@ -44,6 +44,10 @@ The deployment workflow stages the existing private worker and public queue gate
 
 Allowlisted structured gateway/worker events distinguish queue acceptance, worker completion, duplicate, busy and failed attempts. Error logs include only bounded stages/durations, not source or identifiers. Administrator-reviewed alert templates target processing failures and sustained Cloud Tasks backlog. See [operations](docs/operations.md); notification channels and live alerts require separate configuration. No public operational endpoint or new runtime permissions.
 
+## v0.9.4 — Community quota foundation
+
+Optional worker-side atomic monthly admission counters, job reservations, project cap and global private-beta capacity. Off by default until TTL and live integration verification. Professional billing is not active. See [freemium](docs/freemium.md).
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
