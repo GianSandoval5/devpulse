@@ -1,0 +1,6 @@
+analyzer:
+  errors:
+    dead_code: warning
+linter:
+  rules:
+    - avoid_print
