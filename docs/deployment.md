@@ -14,3 +14,7 @@ Use the existing WIF configuration; scripts/setup-gcp-wif.sh includes the new wo
 Use the prior revision names printed by the workflow. Inspect queue backlog and service state first. Do not switch to sync while async jobs are in flight. Route each service to its reviewed previous revision using Cloud Run traffic management, then verify a real PR. Do not disable IAM checks or delete jobs. See docs/async-rollout.md and docs/beta-readiness.md.
 
 The app remains private. Additional cloud usage may incur charges.
+
+## Staged revision readiness fix
+
+The second deployment attempt (47257678583) successfully created a worker revision at zero traffic but stopped immediately at the service-level readiness check. The revised pipeline assigns unique run/attempt revision names, checks each exact revision's Ready condition with bounded polling, prints sanitized condition types/status/reasons, and checks resolved digest equality before promotion. Cloud Resource Manager API is a prerequisite for the project number check. Do not grant additional IAM roles unless a specific missing permission is demonstrated. The failed attempt did not promote traffic.

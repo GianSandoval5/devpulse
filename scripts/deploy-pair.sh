@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'echo "Deployment failed at line $LINENO (exit $?)" >&2' ERR
 PROJECT=devpulse-mobile
 REGION=us-east1
 WORKER=devpulse-worker
@@ -11,8 +12,33 @@ TASK_SA="devpulse-task-invoker@$PROJECT.iam.gserviceaccount.com"
 [[ "$(gcloud projects describe "$PROJECT" --format='value(projectNumber)')" == 872396870501 ]] || exit 1
 describe(){ gcloud run services describe "$1" --project="$PROJECT" --region="$REGION" --format=json; }
 policy(){ gcloud run services get-iam-policy "$WORKER" --project="$PROJECT" --region="$REGION" --format=json; }
-ready(){
- jq -e 'any(.status.conditions[]?; .type=="Ready" and .status=="True") and (.status.latestCreatedRevisionName==.status.latestReadyRevisionName)' >/dev/null
+revision_json(){ gcloud run revisions describe "$1" --project="$PROJECT" --region="$REGION" --format=json; }
+wait_ready(){
+ local revision="$1" data attempt
+ for attempt in $(seq 1 12); do
+  data=$(revision_json "$revision")
+  echo "Revision $revision readiness attempt $attempt: $(jq -c '[.status.conditions[]? | {type,status,reason}]' <<<"$data")" >&2
+  if jq -e --arg rev "$revision" '.metadata.name==$rev and any(.status.conditions[]?; .type=="Ready" and (.status=="True" or .status==true))' <<<"$data" >/dev/null; then
+   printf '%s\n' "$data"; return 0
+  fi
+  sleep 5
+ done
+ echo "Revision $revision never reported Ready; traffic unchanged at this stage." >&2
+ return 1
+}
+resolved_image(){
+ local data="$1" digest image
+ digest=$(jq -er '.status.imageDigest // .status.containerStatuses[0].imageDigest' <<<"$data")
+ if [[ "$digest" =~ ^[^[:space:]]+@sha256:[a-f0-9]{64}$ ]]; then
+  printf '%s\n' "$digest"
+ elif [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+  image=$(jq -er '.spec.containers[0].image' <<<"$data")
+  image=${image%%@*}
+  if [[ "${image##*/}" == *:* ]]; then image=${image%:*}; fi
+  printf '%s@%s\n' "$image" "$digest"
+ else
+  echo "Invalid resolved image digest" >&2; return 1
+ fi
 }
 private_worker(){
  local service
@@ -38,19 +64,21 @@ verify_config
 old_worker=$(describe "$WORKER" | jq -er '.status.traffic | map(select(.percent==100)) | if length==1 then .[0].revisionName else error("Expected one active worker revision") end')
 old_gateway=$(describe "$GATEWAY" | jq -er '.status.traffic | map(select(.percent==100)) | if length==1 then .[0].revisionName else error("Expected one active gateway revision") end')
 echo "Prior worker: $old_worker; prior gateway: $old_gateway"
-# Build once from the reviewed checkout and reuse the immutable image digest.
-gcloud run deploy "$WORKER" --project="$PROJECT" --region="$REGION" --source=. --service-account="$WORKER_SA" --build-service-account="$BUILD_SA" --no-traffic --quiet
-worker=$(describe "$WORKER")
-ready <<<"$worker"
-worker_revision=$(jq -er '.status.latestReadyRevisionName' <<<"$worker")
-image=$(gcloud run revisions describe "$worker_revision" --project="$PROJECT" --region="$REGION" --format='value(status.imageDigest)')
+# Use explicit names to avoid selecting an old serving revision when staging at zero traffic.
+suffix="r${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"
+[[ "$suffix" =~ ^r[0-9]+-[0-9]+$ ]] || exit 1
+worker_revision="$WORKER-$suffix"
+gateway_revision="$GATEWAY-$suffix"
+echo "Staging worker $worker_revision"
+gcloud run deploy "$WORKER" --project="$PROJECT" --region="$REGION" --source=. --service-account="$WORKER_SA" --build-service-account="$BUILD_SA" --revision-suffix="$suffix" --deploy-health-check --no-traffic --quiet
+worker=$(wait_ready "$worker_revision")
+image=$(resolved_image "$worker")
 [[ "$image" =~ ^[^[:space:]]+@sha256:[a-f0-9]{64}$ ]] || { echo "Immutable image digest unavailable"; exit 1; }
-gcloud run deploy "$GATEWAY" --project="$PROJECT" --region="$REGION" --image="$image" --service-account="$GATEWAY_SA" --no-traffic --quiet
-gateway=$(describe "$GATEWAY")
-ready <<<"$gateway"
-gateway_revision=$(jq -er '.status.latestReadyRevisionName' <<<"$gateway")
-gateway_image=$(gcloud run revisions describe "$gateway_revision" --project="$PROJECT" --region="$REGION" --format='value(status.imageDigest)')
-[[ "$image" == "$gateway_image" ]] || { echo "Revision image mismatch"; exit 1; }
+echo "Staging gateway $gateway_revision with worker image"
+gcloud run deploy "$GATEWAY" --project="$PROJECT" --region="$REGION" --image="$image" --service-account="$GATEWAY_SA" --revision-suffix="$suffix" --deploy-health-check --no-traffic --quiet
+gateway=$(wait_ready "$gateway_revision")
+gateway_image=$(resolved_image "$gateway")
+[[ "${image##*@}" == "${gateway_image##*@}" ]] || { echo "Revision image mismatch"; exit 1; }
 verify_config
 # Explicit promotion; worker first. Rollback is operator-controlled, not automatic.
 gcloud run services update-traffic "$WORKER" --project="$PROJECT" --region="$REGION" --to-revisions="$worker_revision=100" --quiet
