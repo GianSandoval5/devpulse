@@ -10,11 +10,15 @@ This is not a security scan, architectural audit, test coverage measurement, or 
 
 ## v0.4 — Interactive dashboard
 
-The public root page offers a browser-local file-path explorer with Flutter and React Native examples, evidence, and Markdown export. It shares the same analyzer as the webhook, does not fetch repositories or store user inputs, and does not expose private repository history. The GitHub App remains private. The explorer accepts regular file paths only and does not inspect file contents.
+The public root page offers a browser-local file-path explorer with Flutter and React Native examples, evidence, and Markdown export. It shares the same analyzer as the webhook, does not fetch repositories or store user inputs, and does not expose private repository history. The GitHub App remains private. The explorer accepts regular file paths and, since v0.6, optional manifest text processed locally.
 
 ## v0.5 — Architecture Inspector
 
 Six independent structural naming signals (Clean Architecture, Feature First, MVVM, layer separation, state management and dependency injection) are reported in GitHub Checks, the browser explorer and Markdown exports. Clean Architecture requires domain, data and presentation/UI evidence in a common directory scope. Generated and test files are excluded from structural evidence. Evidence is capped at three paths per signal. These are naming heuristics, not architectural validation; dependency direction, actual imports, state behavior and DI lifetimes are not examined. No architecture score is assigned; the existing hygiene score is unchanged. Monorepos remain unsupported.
+
+## v0.6 — Dependency Doctor
+
+Optional browser-local manifest inspection and GitHub Checks read a single regular root manifest (package.json or pubspec.yaml) from the PR head tree, at most 128 KiB. Reports classify declared versions and sources, identify unconstrained declarations and overrides, and cap findings. Raw specifier values, URLs and manifest contents are not published. JSON is parsed natively; Dart support is a conservative block-mapping subset of YAML, with partial/invalid statuses rather than claims of complete parsing. No dependency installation, registry requests, resolved versions, or vulnerability scanning. A bounded manifest fetch failure does not prevent structural reporting. Existing app permissions suffice.
 
 ## Setup
 
@@ -39,7 +43,8 @@ DevPulse es una integración experimental para revisar señales básicas de mant
 - [ ] Durable jobs, deduplication, observability and rate-limit handling
 - [ ] Better framework detection and monorepo support
 - [x] Architecture naming signals with evidence (v0.5 source)
-- [ ] Content-based architecture rules and dependency diagnostics
+- [x] Initial manifest-based dependency diagnostics (v0.6 source)
+- [ ] Full YAML parsing, resolved dependency and vulnerability analysis, content-based architecture rules
 - [ ] Public beta and Marketplace listing when eligible
 
 MIT license.

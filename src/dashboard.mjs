@@ -4,6 +4,7 @@ const assets=new Map([
  ['/assets/dashboard.css',['text/css; charset=utf-8','./dashboard/dashboard.css']],
  ['/assets/dashboard.mjs',['text/javascript; charset=utf-8','./dashboard/dashboard.mjs']],
  ['/assets/analyzer.mjs',['text/javascript; charset=utf-8','./analyze.mjs']],
+ ['/assets/dependencies.mjs',['text/javascript; charset=utf-8','./dependencies.mjs']],
  ['/assets/pulse.svg',['image/svg+xml','./dashboard/pulse.svg']]
 ].map(([path,[type,file]])=>[path,{type,body:readFileSync(new URL(file,import.meta.url))}]));
 export function serveDashboard(req,res){
