@@ -2,3 +2,5 @@
 .architecture-panel{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}.architecture-panel .eyebrow{color:var(--cyan)}.architecture-panel .signal-head{flex-wrap:wrap}.architecture-panel .signal-head span:last-child{font-size:12px}
 
 #manifest{margin-bottom:8px}
+
+#project-select{width:100%;padding:10px;border:1px solid var(--line);border-radius:9px;background:#090e1e;color:var(--text);font:inherit}#project-select:disabled{opacity:.7}
