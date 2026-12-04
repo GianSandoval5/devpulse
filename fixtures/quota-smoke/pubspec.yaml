@@ -1,0 +1,5 @@
+name: devpulse_quota_smoke
+publish_to: none
+dependencies:
+  flutter:
+    sdk: flutter
