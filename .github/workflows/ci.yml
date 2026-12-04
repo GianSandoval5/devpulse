@@ -12,3 +12,4 @@ jobs:
           node-version: '22'
       - run: npm test
       - run: bash -n scripts/deploy-pair.sh
+      - run: bash -n scripts/setup-monitoring.sh

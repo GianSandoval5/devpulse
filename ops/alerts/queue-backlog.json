@@ -1,0 +1,33 @@
+{
+  "displayName": "DevPulse — queue backlog",
+  "combiner": "OR",
+  "enabled": true,
+  "conditions": [
+    {
+      "displayName": "Queue depth above 20 for five minutes",
+      "conditionThreshold": {
+        "filter": "resource.type=\"cloud_tasks_queue\" AND resource.labels.project_id=\"devpulse-mobile\" AND resource.labels.location=\"us-east1\" AND resource.labels.queue_id=\"devpulse-analysis\" AND metric.type=\"cloudtasks.googleapis.com/queue/depth\"",
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 20,
+        "duration": "300s",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_MAX"
+          }
+        ],
+        "trigger": {
+          "count": 1
+        }
+      }
+    }
+  ],
+  "documentation": {
+    "mimeType": "text/markdown",
+    "content": "Sustained queue depth above 20. Investigate retries, worker errors and dispatch capacity. Do not purge tasks to clear an incident."
+  },
+  "userLabels": {
+    "app": "devpulse",
+    "managed_by": "manual_setup"
+  }
+}

@@ -25,4 +25,6 @@ The existing deployment pipeline does not provision Cloud Tasks, a transactional
 - Private worker anonymous request denied (403); queue RUNNING and TTL ACTIVE, operator screenshots.
 - Direct task smoke: Check 144783429626 and Firestore completed; repeated task produced no additional Check for the same external_id.
 - Gateway queue-mode activation: public health 200; real synthetic mixed PR #13 Check 144786354015. Confirm the corresponding Firestore document before marking the full gateway job verified.
-- v0.9.2 paired deployment is pending IAM setup and CI/live validation. Public beta remains blocked.
+- v0.9.2 paired deployment succeeded (run 47258644252); post-deployment real job validation remains required. Public beta remains blocked.
+
+- v0.9.3 telemetry and alert templates added in source; notification channel, policy provisioning and alert delivery remain pending.
