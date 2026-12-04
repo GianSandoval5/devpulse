@@ -1,0 +1,103 @@
+import {jobFromPayload} from './webhook.mjs';
+const keyPattern=/^[a-f0-9]{64}$/;
+const projectPattern=/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+const resourcePattern=/^[a-zA-Z0-9_-]{1,100}$/;
+export function minimalJob(payload,key){
+ const checked=jobFromPayload(payload);
+ if(checked.kind!=='job'||checked.key!==key)throw Error('Invalid job');
+ const {action,installation,repository,pull_request:pr}=payload;
+ return {key,payload:{action,installation:{id:installation.id},repository:{id:repository.id,owner:{login:repository.owner.login},name:repository.name},pull_request:{number:pr.number,head:{repo:{id:pr.head.repo.id},sha:pr.head.sha},base:{sha:pr.base.sha}}}};
+}
+export function config(env){
+ const project=env.DEVPULSE_PROJECT,region=env.DEVPULSE_REGION||'us-east1',queue=env.DEVPULSE_QUEUE||'devpulse-analysis',database=env.DEVPULSE_DATABASE||'devpulse-jobs';
+ if(!projectPattern.test(project||'')||![region,queue,database].every(x=>resourcePattern.test(x)))throw Error('Invalid cloud job configuration');
+ return {project,region,queue,database};
+}
+export function cloudClient({fetcher=fetch,now=Date.now}={}){
+ let cache=null;
+ async function token(){
+  if(cache&&cache.expires>now()+60000)return cache.value;
+  const r=await fetcher('http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token',{headers:{'Metadata-Flavor':'Google'},redirect:'error',signal:AbortSignal.timeout(2000)});
+  if(!r.ok)throw Error('Cloud identity unavailable');
+  const t=await r.json();
+  if(typeof t.access_token!=='string'||!Number.isFinite(t.expires_in))throw Error('Invalid cloud identity');
+  cache={value:t.access_token,expires:now()+1000*t.expires_in};return cache.value;
+ }
+ return async(url,method='GET',body)=>{
+  const bearer=await token();
+  const r=await fetcher(url,{method,headers:{Authorization:'Bearer '+bearer,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(4000)});
+  if(!r.ok)return {status:r.status};
+  return {status:r.status,data:r.status===204?null:await r.json()};
+ };
+}
+export function createQueue({request,settings,workerUrl,invoker}){
+ const target=new URL(workerUrl);
+ if(target.protocol!=='https:'||!target.hostname.endsWith('.run.app')||target.pathname!=='/'||target.username||target.password||target.port||target.search||target.hash)throw Error('Invalid worker URL');
+ if(!/^[a-z][a-z0-9-]+@[a-z][a-z0-9-]+\.iam\.gserviceaccount\.com$/.test(invoker||'')||!invoker.endsWith('@'+settings.project+'.iam.gserviceaccount.com'))throw Error('Invalid task identity');
+ const parent='projects/'+settings.project+'/locations/'+settings.region+'/queues/'+settings.queue;
+ return async(payload,key)=>{
+  const job=minimalJob(payload,key);
+  // Auto-generated task IDs allow legitimate redelivery after retry exhaustion.
+  // Distributed duplicate suppression is the worker's responsibility.
+  const body={task:{dispatchDeadline:'60s',httpRequest:{httpMethod:'POST',url:target.origin+'/internal/jobs',headers:{'Content-Type':'application/json'},oidcToken:{serviceAccountEmail:invoker,audience:target.origin},body:Buffer.from(JSON.stringify(job)).toString('base64')}}};
+  const r=await request('https://cloudtasks.googleapis.com/v2/'+parent+'/tasks','POST',body);
+  if(r.status<200||r.status>=300)throw Error('Queue acceptance failed');
+ };
+}
+const asString=v=>({stringValue:v});
+const asTime=v=>({timestampValue:new Date(v).toISOString()});
+export function createJobStore({request,settings,now=Date.now,leaseMs=180000,retentionMs=7*86400000}){
+ const root='https://firestore.googleapis.com/v1/projects/'+settings.project+'/databases/'+settings.database+'/documents/jobs/';
+ const success=r=>r.status>=200&&r.status<300;
+ const conflict=r=>[409,412].includes(r.status)||r.status===400;
+ function url(key){if(!keyPattern.test(key))throw Error('Invalid job key');return root+key;}
+ async function patch(path,precondition,fields){
+  return request(path+'?'+new URLSearchParams(precondition),'PATCH',{fields});
+ }
+ return {
+  async claim(key){
+   const path=url(key),r=await request(path),time=now();
+   if(r.status!==404&&!success(r))throw Error('Job lookup failed');
+   const doc=r.data;
+   if(doc?.fields?.state?.stringValue==='completed')return {state:'completed'};
+   if(doc?.fields?.state?.stringValue==='running'&&Date.parse(doc.fields.leaseUntil?.timestampValue)>time)return {state:'busy'};
+   const precondition=r.status===404?{'currentDocument.exists':'false'}:{'currentDocument.updateTime':doc.updateTime};
+   if(r.status!==404&&!doc.updateTime)throw Error('Job version unavailable');
+   const write=await patch(path,precondition,{state:asString('running'),leaseUntil:asTime(time+leaseMs),expiresAt:asTime(time+retentionMs)});
+   if(conflict(write))return {state:'busy'};
+   if(!success(write)||!write.data?.updateTime)throw Error('Job claim failed');
+   return {state:'claimed',version:write.data.updateTime};
+  },
+  async finish(key,version,done){
+   if(typeof version!=='string'||!version)throw Error('Missing lease version');
+   const time=now();
+   const r=await patch(url(key),{'currentDocument.updateTime':version},{state:asString(done?'completed':'retryable'),leaseUntil:asTime(time),expiresAt:asTime(time+retentionMs)});
+   if(!success(r))throw Error('Job completion conflict');
+  }
+ };
+}
+export function createWorker({store,handle,log=()=>{},maxBody=8192}){
+ return async(req,res)=>{
+  const finish=(code,msg)=>{res.writeHead(code,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});res.end(msg);};
+  if(req.method==='GET'&&req.url==='/health')return finish(200,'ok');
+  if(req.method!=='POST'||req.url!=='/internal/jobs')return finish(404,'Not found');
+  // This handler MUST be deployed only on a separate IAM-protected Cloud Run service.
+  // Task headers are not authentication. Cloud Run authenticates the invoker before this code.
+  try{
+   const chunks=[];let bytes=0;
+   for await(const chunk of req.iterator({destroyOnReturn:false})){
+    bytes+=chunk.length;if(bytes>maxBody)return finish(413,'Payload too large');chunks.push(chunk);
+   }
+   let job;
+   try{const value=JSON.parse(Buffer.concat(chunks).toString('utf8'));job=minimalJob(value.payload,value.key);}catch{return finish(400,'Invalid job');}
+   const claim=await store.claim(job.key);
+   if(claim.state==='completed')return finish(200,'Already processed');
+   if(claim.state!=='claimed')return finish(503,'Lease busy');
+   try{await handle(job.payload,job.key);}
+   catch{await store.finish(job.key,claim.version,false);throw Error('Analysis failed');}
+   // If the Check succeeded but this write fails, retry reconciles the Check via external_id.
+   await store.finish(job.key,claim.version,true);
+   log({event:'worker_completed'});return finish(200,'ok');
+  }catch{log({event:'worker_failed'});if(!res.headersSent&&!res.destroyed)return finish(503,'Retry later');}
+ };
+}
