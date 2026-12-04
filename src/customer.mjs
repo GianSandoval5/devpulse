@@ -1,5 +1,6 @@
 import {randomBytes,createHash} from 'node:crypto';
 import {api} from './github.mjs';
+import {renderAnalytics} from './customer-analytics.mjs';
 const HOST='https://devpulse-api-872396870501.us-east1.run.app';
 const CALLBACK=HOST+'/customer/callback';
 const rand=()=>randomBytes(32).toString('base64url');
@@ -37,7 +38,7 @@ export async function exchangeCode({clientId,clientSecret,code,verifier,fetcher=
  // Never retain refresh tokens. Session lifetime is capped locally.
  return {token:data.access_token,seconds:Math.min(data.expires_in,900)};
 }
-export function createCustomer({config,github=api,exchange=exchangeCode,now=Date.now}={}){
+export function createCustomer({config,github=api,exchange=exchangeCode,analytics=null,now=Date.now}={}){
  const pending=new Map(),sessions=new Map();
  const remember=(map,key,value)=>{map.set(key,value);const timer=setTimeout(()=>{if(map.get(key)===value)map.delete(key);},Math.max(0,value.until-now()));timer.unref();};
  let active=0;
@@ -92,12 +93,19 @@ export function createCustomer({config,github=api,exchange=exchangeCode,now=Date
    const selected=url.searchParams.get('installation');
    if(url.searchParams.getAll('installation').length>1||selected!==null&&!installs.some(i=>String(i.id)===selected))return html(res,403,'<h1>Instalación no autorizada</h1>');
    let content='<h1>Hola, '+esc(user.login)+'</h1><div class="panel"><h2>Instalaciones autorizadas</h2><p>Primera página (hasta 30 instalaciones).</p><ul>'+installs.map(i=>'<li><a href="/customer?installation='+i.id+'">'+esc(i.account?.login||'Instalación')+'</a></li>').join('')+'</ul>'+(!installs.length?'<p>No hay instalaciones accesibles.</p>':'')+'</div>';
+   const selectedRepo=url.searchParams.get('repository');
+   if(url.searchParams.getAll('repository').length>1||selectedRepo!==null&&selected===null)return html(res,403,'<h1>Repositorio no autorizado</h1>');
    if(selected!==null){
     const repos=await read('/user/installations/'+selected+'/repositories?per_page=30',session.token);
     if(!Array.isArray(repos.repositories))throw Error('Invalid repositories');
-    content+='<div class="panel"><h2>Repositorios autorizados</h2><p>Primera página (hasta 30 repositorios).</p><ul>'+repos.repositories.slice(0,30).filter(r=>id(r.id)).map(r=>'<li>'+esc(r.full_name)+'</li>').join('')+'</ul></div>';
+    content+='<div class="panel"><h2>Repositorios autorizados</h2><p>Primera página (hasta 30 repositorios).</p><ul>'+repos.repositories.slice(0,30).filter(r=>id(r.id)).map(r=>'<li>'+ (analytics?'<a href="/customer?installation='+selected+'&amp;repository='+r.id+'">'+esc(r.full_name)+'</a>':esc(r.full_name))+'</li>').join('')+'</ul></div>';
+    if(selectedRepo!==null){
+     if(!repos.repositories.slice(0,30).some(r=>id(r.id)&&String(r.id)===selectedRepo))return html(res,403,'<h1>Repositorio no autorizado</h1>');
+     if(analytics){try{content+=renderAnalytics(await analytics({installation:selected,repository:selectedRepo,token:session.token}));}catch{content+='<div class="panel"><p>Estadísticas privadas no disponibles para esta cuenta o temporalmente inaccesibles.</p></div>';}}
+    }
    }
-   content+='<div class="panel"><h2>Historial y consumo</h2><p>Consulta autenticada de métricas, créditos y suscripciones en preparación. No se muestran datos de Firestore en esta versión.</p></div><form method="post" action="/customer/logout"><button type="submit">Cerrar sesión</button></form>';
+   if(!analytics||selectedRepo===null)content+='<div class="panel"><h2>Historial y consumo</h2><p>'+ (analytics?'Selecciona un repositorio autorizado.':'Consulta autenticada en preparación.')+'</p></div>';
+   content+='<form method="post" action="/customer/logout"><button type="submit">Cerrar sesión</button></form>';
    return html(res,200,content);
   }catch{return html(res,503,'<h1>Servicio temporalmente no disponible</h1><a href="/customer">Volver a mi cuenta</a>');}
   finally{active--;}
