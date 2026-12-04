@@ -1,6 +1,6 @@
 {
   "name": "devpulse-mobile",
-  "version": "0.9.8",
+  "version": "0.9.8-analytics.1",
   "private": true,
   "type": "module",
   "license": "MIT",

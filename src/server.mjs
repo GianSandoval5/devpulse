@@ -11,6 +11,7 @@ import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
 import {parseCustomerConfig,createCustomer} from './customer.mjs';
+import {createAnalyticsClient} from './customer-analytics.mjs';
 import {inspectReview} from './review.mjs';
 import {config,cloudClient,createQueue,createJobStore,createWorker} from './cloud-jobs.mjs';
 const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080',DEVPULSE_MODE='sync'}=process.env;
@@ -103,7 +104,10 @@ if(!['off','metrics'].includes(historyMode)||historyMode==='metrics'&&(DEVPULSE_
 const historyEnabled=historyMode==='metrics';
 const historyConsent=aiConfig(process.env.DEVPULSE_HISTORY_OPT_IN||'');
 const saveHistory=historyEnabled?createHistoryStore({request,settings}):null;
-const customer=createCustomer({config:parseCustomerConfig(process.env)});
+const customerConfig=parseCustomerConfig(process.env);
+const analyticsMode=process.env.DEVPULSE_CUSTOMER_ANALYTICS||'off';
+if(!['off','private'].includes(analyticsMode)||analyticsMode==='private'&&(!customerConfig||DEVPULSE_MODE!=='queue'))throw Error('Invalid customer analytics mode');
+const customer=createCustomer({config:customerConfig,analytics:analyticsMode==='private'?createAnalyticsClient({readerUrl:process.env.DEVPULSE_ANALYTICS_URL,workerUrl:process.env.DEVPULSE_WORKER_URL}):null});
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});

@@ -64,6 +64,10 @@ Optional Professional metrics snapshots, separate repository opt-in, create-only
 
 Private GitHub App user authorization with PKCE, single-use state, short-lived server-memory sessions and fresh user-token installation/repository checks. Disabled by default. No Firestore read API, billing or customer metrics yet. See [customer rollout](docs/customer-rollout.md).
 
+## Customer analytics preview
+
+Disabled by default. Private personal-account owner only, authenticated repository selection, dedicated read-service reauthorization, monthly usage and up to 20 recent history records. Independent expiring read consent; displayed limits are illustrative tier limits, not verified worker entitlement. No public database access. See [analytics rollout](docs/analytics-rollout.md).
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
