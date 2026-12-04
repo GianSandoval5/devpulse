@@ -27,7 +27,7 @@ gcloud iam service-accounts add-iam-policy-binding "$DEPLOYER" --project="$PROJE
 for ROLE in roles/run.sourceDeveloper roles/serviceusage.serviceUsageConsumer; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:$DEPLOYER" --role="$ROLE" --condition=None
 done
-for ACCOUNT in devpulse-runtime devpulse-build; do
+for ACCOUNT in devpulse-runtime devpulse-build devpulse-worker; do
   gcloud iam service-accounts add-iam-policy-binding "$ACCOUNT@$PROJECT.iam.gserviceaccount.com" --project="$PROJECT" --member="serviceAccount:$DEPLOYER" --role=roles/iam.serviceAccountUser
 done
 echo "DevPulse WIF configured. IAM propagation and first workflow verification remain required."

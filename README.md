@@ -36,6 +36,10 @@ Validates signed PR payload fields, bounds incoming requests and GitHub response
 
 Optional queue and worker service modes, with synchronous mode still the default. The ingress submits only a minimal validated job to Cloud Tasks, and acknowledges after successful queue creation. The separate worker must be deployed with Cloud Run IAM authentication. Firestore conditional writes provide expiring job leases and completed-state reconciliation. Delivery remains at-least-once, not exactly-once. No cloud resources are provisioned by the normal deployment workflow. See [async rollout](docs/async-rollout.md) for gated provisioning, tests and rollback.
 
+## v0.9.2 — Paired CI/CD
+
+The deployment workflow stages the existing private worker and public queue gateway using one immutable image digest, checks readiness and worker privacy, then promotes worker first. Existing IAM and secrets remain unchanged. Requires the deployer actAs binding on the worker identity. See [deployment](docs/deployment.md). No public launch.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.

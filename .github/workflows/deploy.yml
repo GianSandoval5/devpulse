@@ -19,11 +19,12 @@ jobs:
         with:
           node-version: '22'
       - run: npm test
+      - run: bash -n scripts/deploy-pair.sh
   deploy:
     if: github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     permissions:
       contents: read
       id-token: write
@@ -37,15 +38,8 @@ jobs:
           workload_identity_provider: projects/872396870501/locations/global/workloadIdentityPools/devpulse-github/providers/github
           service_account: devpulse-deploy@devpulse-mobile.iam.gserviceaccount.com
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
-      - name: Deploy existing service
-        run: |
-          gcloud run deploy devpulse-api \
-            --project=devpulse-mobile \
-            --region=us-east1 \
-            --source=. \
-            --service-account=devpulse-runtime@devpulse-mobile.iam.gserviceaccount.com \
-            --build-service-account=projects/devpulse-mobile/serviceAccounts/devpulse-build@devpulse-mobile.iam.gserviceaccount.com \
-            --quiet
+      - name: Deploy worker and gateway from one image
+        run: bash scripts/deploy-pair.sh
       - name: Verify public health endpoint
         run: |
           url=$(gcloud run services describe devpulse-api --project=devpulse-mobile --region=us-east1 --format='value(status.url)')
@@ -56,7 +50,7 @@ jobs:
           url=$(gcloud run services describe devpulse-api --project=devpulse-mobile --region=us-east1 --format='value(status.url)')
           curl --fail --silent --show-error --retry 4 --max-time 30 "$url/" -o dashboard.html
           grep -Fq 'DevPulse Mobile' dashboard.html
-          grep -Fq 'v0.9.1 · Beta privada' dashboard.html
+          grep -Fq 'v0.9.2 · Beta privada' dashboard.html
           for page in privacy beta; do
             curl --fail --silent --show-error --retry 4 --max-time 30 "$url/$page" -o /dev/null
           done
