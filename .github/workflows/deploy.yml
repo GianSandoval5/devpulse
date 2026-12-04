@@ -1,0 +1,50 @@
+name: Deploy DevPulse (Cloud Run)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: devpulse-production
+  cancel-in-progress: false
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: npm test
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: devpulse-mobile
+          workload_identity_provider: projects/872396870501/locations/global/workloadIdentityPools/devpulse-github/providers/github
+          service_account: devpulse-deploy@devpulse-mobile.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Deploy existing service
+        run: |
+          gcloud run deploy devpulse-api \
+            --project=devpulse-mobile \
+            --region=us-east1 \
+            --source=. \
+            --service-account=devpulse-runtime@devpulse-mobile.iam.gserviceaccount.com \
+            --build-service-account=projects/devpulse-mobile/serviceAccounts/devpulse-build@devpulse-mobile.iam.gserviceaccount.com \
+            --quiet
+      - name: Verify public health endpoint
+        run: |
+          url=$(gcloud run services describe devpulse-api --project=devpulse-mobile --region=us-east1 --format='value(status.url)')
+          test "$(curl --fail --silent --show-error --retry 4 --retry-delay 3 --max-time 30 "$url/health")" = ok
