@@ -28,6 +28,10 @@ GitHub Checks can inspect a bounded immutable base/head comparison on supported 
 
 Detects up to four Flutter/React Native candidates at manifest-bearing directory scopes. Every regular file belongs to its nearest manifest-bearing ancestor, including unsupported packages; nested projects cannot inflate parent scores. Each candidate receives a separate hygiene/architecture report. GitHub Checks fetch bounded per-project manifests and scope a single immutable diff comparison; the browser lets users switch between candidates and export the complete inventory. Manual manifest text is accepted only for single-candidate input. No aggregate score, shared CI/lockfile inheritance, workspace dependency graph, or guaranteed framework identification. Vendor/build/generated scopes are excluded. Ambiguous and omitted candidates are explicitly reported.
 
+## v0.9 — Private beta hardening (phase 1)
+
+Validates signed PR payload fields, bounds incoming requests and GitHub response sizes, limits concurrent analysis per instance, and suppresses repeated job keys in a bounded expiring memory cache. Check Runs carry a stable external_id; existing completed checks from this app are consulted before processing. This is best-effort, not distributed exactly-once delivery. Logs contain event names and durations without raw payloads. Public browser pages describe current privacy behavior and private-beta status. See [beta readiness](docs/beta-readiness.md) and [security](SECURITY.md). Do not enable public installations yet.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
@@ -48,7 +52,8 @@ DevPulse es una integración experimental para revisar señales básicas de mant
 - [x] Production verification of v0.2 after deployment (check 144716506186)
 - [x] Automatic deployment and v0.4 HTTP smoke checks (run 47237300715)
 - [ ] Verify v0.5 architecture signals in production
-- [ ] Durable jobs, deduplication, observability and rate-limit handling
+- [x] Initial request limits, payload validation, per-instance deduplication and structured logs (v0.9 source)
+- [ ] Durable queue, distributed idempotency, redelivery, per-installation quotas, monitoring and load tests
 - [x] Bounded manifest-scope monorepo discovery (v0.8 source)
 - [ ] Workspace-aware shared configuration and dependency graph
 - [x] Architecture naming signals with evidence (v0.5 source)

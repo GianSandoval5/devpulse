@@ -56,7 +56,10 @@ jobs:
           url=$(gcloud run services describe devpulse-api --project=devpulse-mobile --region=us-east1 --format='value(status.url)')
           curl --fail --silent --show-error --retry 4 --max-time 30 "$url/" -o dashboard.html
           grep -Fq 'DevPulse Mobile' dashboard.html
-          grep -Fq 'v0.8 · Demo local' dashboard.html
+          grep -Fq 'v0.9 · Beta privada' dashboard.html
+          for page in privacy beta; do
+            curl --fail --silent --show-error --retry 4 --max-time 30 "$url/$page" -o /dev/null
+          done
           for asset in dashboard.css dashboard.mjs analyzer.mjs dependencies.mjs pulse.svg; do
             curl --fail --silent --show-error --retry 4 --max-time 30 "$url/assets/$asset" -o /dev/null
           done
