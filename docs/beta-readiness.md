@@ -19,3 +19,10 @@ Status: phase 1 deployed (run 47246464871); phase 2 queue/worker/store implement
 6. Keep GitHub App private until all gates pass; publish only after maintainer review.
 
 The existing deployment pipeline does not provision Cloud Tasks, a transactional store or worker IAM. These require separate reviewed cloud configuration and may incur cost.
+
+## Private rollout evidence
+- v0.9.1 deployed: workflow 47248240298.
+- Private worker anonymous request denied (403); queue RUNNING and TTL ACTIVE, operator screenshots.
+- Direct task smoke: Check 144783429626 and Firestore completed; repeated task produced no additional Check for the same external_id.
+- Gateway queue-mode activation: public health 200; real synthetic mixed PR #13 Check 144786354015. Confirm the corresponding Firestore document before marking the full gateway job verified.
+- v0.9.2 paired deployment is pending IAM setup and CI/live validation. Public beta remains blocked.

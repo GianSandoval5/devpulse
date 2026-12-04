@@ -2,7 +2,7 @@
 
 ## Modes
 
-- sync (default): current production path. No new Google Cloud permissions.
+- sync (default): legacy/local fallback; production has been switched to queue mode. No new Google Cloud permissions.
 - queue: public gateway validates signed webhook, minimizes payload and calls Cloud Tasks. Acknowledges only when task creation succeeds. Does not load GitHub private key.
 - worker: separate IAM-protected Cloud Run service, accepts only /internal/jobs and /health. Requires GitHub App key, does not require webhook secret. Never deploy this mode to the public service.
 
@@ -14,9 +14,9 @@ Review project devpulse-mobile (872396870501) and region us-east1. Run scripts/p
 
 Inspect the worker IAM policy: no allUsers/allAuthenticatedUsers and invoker IAM check enabled. Verify an unauthenticated call is denied (401/403). Check the worker's authenticated health endpoint with an authorized identity. Verify Cloud Tasks service agent and invoker identity configuration. Validate a controlled test task and Firestore state before switching gateway. Enable TTL on collection group jobs, field expiresAt, in named database devpulse-jobs; confirm policy is active before public beta.
 
-## Activation gate (not automated yet)
+## Activation and remaining gates
 
-After private worker tests, verify the gateway deployer can preserve runtime configuration and worker image versions are aligned. Configure existing devpulse-api with DEVPULSE_MODE=queue, DEVPULSE_PROJECT=devpulse-mobile, DEVPULSE_REGION=us-east1, DEVPULSE_QUEUE=devpulse-analysis, DEVPULSE_DATABASE=devpulse-jobs, DEVPULSE_WORKER_URL (private service's actual default URL), DEVPULSE_TASK_INVOKER=devpulse-task-invoker@devpulse-mobile.iam.gserviceaccount.com. Keep WEBHOOK_SECRET. Remove GitHub key mount from gateway and its secret accessor after cutover is confirmed; retain worker secret access. Do not remove the prior known-good revision until verified rollback is possible.
+The private worker and gateway queue mode have been activated; PR #13 produced Check 144786354015 with both mobile candidates. Firestore confirmation for that exact gateway job remains outstanding. Verify aligned image versions with the new deployment workflow. Configure existing devpulse-api with DEVPULSE_MODE=queue, DEVPULSE_PROJECT=devpulse-mobile, DEVPULSE_REGION=us-east1, DEVPULSE_QUEUE=devpulse-analysis, DEVPULSE_DATABASE=devpulse-jobs, DEVPULSE_WORKER_URL (private service's actual default URL), DEVPULSE_TASK_INVOKER=devpulse-task-invoker@devpulse-mobile.iam.gserviceaccount.com. Keep WEBHOOK_SECRET. Remove GitHub key mount from gateway and its secret accessor after cutover is confirmed; retain worker secret access. Do not remove the prior known-good revision until verified rollback is possible.
 
 Test real signed GitHub PR deliveries, duplicate tasks across instances, expired leases, simulated failures, retry exhaustion, queue backlog, and redelivery. A queue task accepted successfully is not proof of completed analysis. Configure alerts for failed jobs/backlog and rate limits. Firestore retention, quotas, and operational recovery require validation. GitHub does not automatically redeliver failed webhooks; document manual recovery. Public beta remains blocked.
 
