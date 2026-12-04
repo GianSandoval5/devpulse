@@ -6,9 +6,12 @@ import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
 import {inspectReview} from './review.mjs';
-const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080'}=process.env;
-if(!GITHUB_APP_ID||!WEBHOOK_SECRET||!GITHUB_PRIVATE_KEY_PATH) throw new Error('Missing GitHub App configuration');
-const key=readFileSync(GITHUB_PRIVATE_KEY_PATH,'utf8');
+import {config,cloudClient,createQueue,createJobStore,createWorker} from './cloud-jobs.mjs';
+const {GITHUB_APP_ID,WEBHOOK_SECRET,GITHUB_PRIVATE_KEY_PATH,PORT='8080',DEVPULSE_MODE='sync'}=process.env;
+if(!['sync','queue','worker'].includes(DEVPULSE_MODE))throw new Error('Invalid service mode');
+if(DEVPULSE_MODE!=='worker'&&!WEBHOOK_SECRET)throw new Error('Missing webhook secret');
+if(DEVPULSE_MODE!=='queue'&&(!GITHUB_APP_ID||!GITHUB_PRIVATE_KEY_PATH))throw new Error('Missing GitHub App configuration');
+const key=DEVPULSE_MODE==='queue'?null:readFileSync(GITHUB_PRIVATE_KEY_PATH,'utf8');
 async function handle(payload,jobKey){
   const {action,installation,repository,pull_request:pr}=payload;
   if(!['opened','reopened','synchronize'].includes(action)||!installation||!repository||!pr)return;
@@ -61,11 +64,21 @@ async function handle(payload,jobKey){
   }
   await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
 }
-const webhook=createWebhookHandler({secret:WEBHOOK_SECRET,handle,log:entry=>console.log(JSON.stringify(entry))});
-createServer({requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000,maxHeaderSize:16384},async(req,res)=>{
-  if(serveDashboard(req,res))return;
-  if(req.method==='GET'&&req.url==='/health'){
-    res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});return res.end('ok');
-  }
-  await webhook(req,res);
-}).listen(Number(PORT),'0.0.0.0');
+const log=entry=>console.log(JSON.stringify(entry));
+const settings=DEVPULSE_MODE==='sync'?null:config(process.env);
+const request=DEVPULSE_MODE==='sync'?null:cloudClient();
+let listener;
+if(DEVPULSE_MODE==='worker'){
+  listener=createWorker({store:createJobStore({request,settings}),handle,log});
+}else{
+  const processJob=DEVPULSE_MODE==='queue'?createQueue({request,settings,workerUrl:process.env.DEVPULSE_WORKER_URL,invoker:process.env.DEVPULSE_TASK_INVOKER}):handle;
+  const webhook=createWebhookHandler({secret:WEBHOOK_SECRET,handle:processJob,log});
+  listener=async(req,res)=>{
+    if(serveDashboard(req,res))return;
+    if(req.method==='GET'&&req.url==='/health'){
+      res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'});return res.end('ok');
+    }
+    await webhook(req,res);
+  };
+}
+createServer({requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000,maxHeaderSize:16384},listener).listen(Number(PORT),'0.0.0.0');

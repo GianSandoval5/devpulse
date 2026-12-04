@@ -32,6 +32,10 @@ Detects up to four Flutter/React Native candidates at manifest-bearing directory
 
 Validates signed PR payload fields, bounds incoming requests and GitHub response sizes, limits concurrent analysis per instance, and suppresses repeated job keys in a bounded expiring memory cache. Check Runs carry a stable external_id; existing completed checks from this app are consulted before processing. This is best-effort, not distributed exactly-once delivery. Logs contain event names and durations without raw payloads. Public browser pages describe current privacy behavior and private-beta status. See [beta readiness](docs/beta-readiness.md) and [security](SECURITY.md). Do not enable public installations yet.
 
+## v0.9.1 — Durable worker foundation
+
+Optional queue and worker service modes, with synchronous mode still the default. The ingress submits only a minimal validated job to Cloud Tasks, and acknowledges after successful queue creation. The separate worker must be deployed with Cloud Run IAM authentication. Firestore conditional writes provide expiring job leases and completed-state reconciliation. Delivery remains at-least-once, not exactly-once. No cloud resources are provisioned by the normal deployment workflow. See [async rollout](docs/async-rollout.md) for gated provisioning, tests and rollback.
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
