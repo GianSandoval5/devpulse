@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {appJwt,api} from './github.mjs';
 import {createWebhookHandler} from './webhook.mjs';
 import {createTelemetry} from './telemetry.mjs';
+import {createQuotaStore,quotaSummary} from './quota.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
@@ -24,10 +25,17 @@ async function handle(payload,jobKey){
   const checkName='DevPulse / Mobile hygiene';
   const existing=await api(repo+'/commits/'+pr.head.sha+'/check-runs?filter=all&per_page=100&app_id='+encodeURIComponent(GITHUB_APP_ID)+'&check_name='+encodeURIComponent(checkName),token,{timeoutMs:3000,maxBytes:4000000});
   if(existing.check_runs?.some(c=>c.external_id===jobKey&&c.name===checkName&&String(c.app?.id)===String(GITHUB_APP_ID)&&c.status==='completed'))return;
+  const admission=reserveQuota?await reserveQuota(payload,jobKey):null;
+  if(admission&&!admission.allowed){
+    log({event:'quota_denied'});
+    await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'DevPulse usage limit',summary:quotaSummary(admission)}},timeoutMs:3000,maxBytes:524288});
+    return;
+  }
+  if(admission)log({event:admission.reused?'quota_reused':'quota_reserved'});
   const tree=await api(repo+'/git/trees/'+encodeURIComponent(pr.head.sha)+'?recursive=1',token,{timeoutMs:5000,maxBytes:16000000});
   let summary='Repository tree is truncated; no score generated.';
   if(!tree.truncated){
-    const inventory=analyzeRepository(tree.tree);
+    const inventory=analyzeRepository(tree.tree,admission?{maxProjects:admission.maxProjects}:undefined);
     const scopes=new Set(inventory.boundaries);
     const manifestEntries=new Map(tree.tree.filter(e=>e.type==='blob'&&['100644','100755'].includes(e.mode)).map(e=>[e.path,e]));
     const compare=async()=>{
@@ -63,11 +71,15 @@ async function handle(payload,jobKey){
     }
     summary=reportRepository(inventory);
   }
+  if(admission)summary+='\n\nCommunity usage: one reserved job for '+admission.month+' (UTC). Retries reuse the reservation.';
   await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
 }
 const log=createTelemetry({mode:DEVPULSE_MODE});
 const settings=DEVPULSE_MODE==='sync'?null:config(process.env);
 const request=DEVPULSE_MODE==='sync'?null:cloudClient();
+const quotaMode=process.env.DEVPULSE_QUOTAS||'off';
+if(!['off','community'].includes(quotaMode)||quotaMode!=='off'&&DEVPULSE_MODE!=='worker')throw Error('Invalid quota mode');
+const reserveQuota=quotaMode==='community'?createQuotaStore({request,settings}):null;
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});

@@ -124,7 +124,8 @@ export function projectScope(path,boundaries){
  }
  return boundaries.has('')?'':null;
 }
-export function analyzeRepository(entries){
+export function analyzeRepository(entries,{maxProjects=MAX_PROJECTS}={}){
+ if(!Number.isInteger(maxProjects)||maxProjects<1||maxProjects>MAX_PROJECTS)throw Error('Invalid project limit');
  const valid=entries.filter(e=>regular(e)&&!ignoredRoot.test(e.path));
  const scopes=new Map();
  for(const e of valid){
@@ -141,16 +142,16 @@ export function analyzeRepository(entries){
   const result=analyze(scopes.get(root));
   if(result.reason==='ambiguous'){ambiguous++;continue;}
   if(!result.framework)continue;
-  if(projects.length>=MAX_PROJECTS){omitted++;continue;}
+  if(projects.length>=maxProjects){omitted++;continue;}
   projects.push({root:root||'.',result});
  }
- return {projects,boundaries:[...scopes.keys()],ambiguous,omitted};
+ return {projects,boundaries:[...scopes.keys()],ambiguous,omitted,maxProjects};
 }
 export function reportRepository(repository){
  const {projects,ambiguous,omitted}=repository;
  if(!projects.length)return 'No supported mobile project detected in manifest-bearing scopes.'+(ambiguous?' '+ambiguous+' ambiguous scope(s) excluded.':'');
  const note='Project-local file-presence scores only. Shared workspace lockfiles, root CI and configuration are not inherited by nested projects. No aggregate score.';
- const scopeNote=(ambiguous?' '+ambiguous+' ambiguous scope(s) excluded.':'')+(omitted?' '+omitted+' additional mobile candidate(s) omitted by the four-project limit.':'');
+ const scopeNote=(ambiguous?' '+ambiguous+' ambiguous scope(s) excluded.':'')+(omitted?' '+omitted+' additional mobile candidate(s) omitted by the '+(repository.maxProjects??MAX_PROJECTS)+'-project limit.':'');
  if(projects.length===1&&projects[0].root==='.'&&!ambiguous&&!omitted)return report(projects[0].result);
  let output='## Mobile project inventory\n\n'+projects.length+' candidate(s) reported.'+scopeNote+'\n\n'+note;
  for(const {root,result} of projects){

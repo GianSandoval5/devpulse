@@ -1,4 +1,4 @@
-// Proposed service tiers. This module is not connected to billing or admission yet.
+// Proposed service tiers. Community admission can be enabled on the private worker. Paid billing is not connected.
 // Never accept a plan name or usage counter directly from a customer request.
 export const PLANS=Object.freeze({
  community:Object.freeze({monthlyAnalyses:50,monthlyRepositories:2,maxProjects:2,monthlyAiReviews:0}),
