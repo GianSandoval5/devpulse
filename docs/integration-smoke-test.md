@@ -9,3 +9,7 @@ After enabling the webhook and granting repository access, push a documentation 
 ### Installation approval
 
 Retest delivery after accepting the updated installation permissions. Restrict installation access to the test repository and verify a check from DevPulse itself.
+
+### Pull request subscription verification
+
+Trigger a fresh synchronize delivery after enabling the pull request event. Verify the DevPulse Check on this commit.
