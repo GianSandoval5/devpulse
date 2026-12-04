@@ -51,7 +51,9 @@ jobs:
           url=$(gcloud run services describe devpulse-api --project=devpulse-mobile --region=us-east1 --format='value(status.url)')
           curl --fail --silent --show-error --retry 4 --max-time 30 "$url/" -o dashboard.html
           grep -Fq 'DevPulse Mobile' dashboard.html
-          grep -Fq 'v0.9.7 · Beta privada' dashboard.html
+          grep -Fq 'v0.9.8 · Beta privada' dashboard.html
+          status=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$url/customer")
+          [[ "$status" == 503 || "$status" == 200 ]]
           for page in privacy beta plans; do
             curl --fail --silent --show-error --retry 4 --max-time 30 "$url/$page" -o /dev/null
           done

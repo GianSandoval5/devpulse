@@ -60,6 +60,10 @@ Disabled by default. Professional private grants plus explicit installation/repo
 
 Optional Professional metrics snapshots, separate repository opt-in, create-only job identity and 90-day TTL. No public history API or authenticated dashboard yet. Records are best effort after successful Check publication; gaps are possible and no backfill is performed. See [history rollout](docs/history-rollout.md).
 
+## v0.9.8 — Customer identity preview
+
+Private GitHub App user authorization with PKCE, single-use state, short-lived server-memory sessions and fresh user-token installation/repository checks. Disabled by default. No Firestore read API, billing or customer metrics yet. See [customer rollout](docs/customer-rollout.md).
+
 ## Setup
 
 1. Run `npm test` with Node.js 22+. No dependencies required.
