@@ -22,7 +22,7 @@ export function parseCustomerConfig(env){
  if(mode==='off')return null;
  if(mode!=='private'||env.DEVPULSE_MODE!=='queue')throw Error('Invalid customer mode');
  const clientId=env.DEVPULSE_GITHUB_CLIENT_ID,clientSecret=env.DEVPULSE_GITHUB_CLIENT_SECRET;
- if(!/^[A-Za-z0-9_]{8,100}$/.test(clientId||'')||typeof clientSecret!=='string'||clientSecret.length<20||clientSecret.length>256)throw Error('Invalid customer credentials');
+ if(!/^[A-Za-z0-9_.-]{8,100}$/.test(clientId||'')||typeof clientSecret!=='string'||clientSecret.length<20||clientSecret.length>256)throw Error('Invalid customer credentials');
  const users=JSON.parse(env.DEVPULSE_CUSTOMER_USERS||'[]');
  if(!Array.isArray(users)||!users.length||users.length>10||users.some(x=>!id(x)))throw Error('Invalid customer allowlist');
  return {clientId,clientSecret,users:new Set(users)};
@@ -39,12 +39,15 @@ export async function exchangeCode({clientId,clientSecret,code,verifier,fetcher=
 }
 export function createCustomer({config,github=api,exchange=exchangeCode,now=Date.now}={}){
  const pending=new Map(),sessions=new Map();
+ const remember=(map,key,value)=>{map.set(key,value);const timer=setTimeout(()=>{if(map.get(key)===value)map.delete(key);},Math.max(0,value.until-now()));timer.unref();};
  let active=0;
  const sweep=()=>{for(const map of [pending,sessions])for(const [k,v] of map)if(v.until<=now())map.delete(k);};
  const read=(path,token)=>github(path,token,{timeoutMs:4000,maxBytes:2000000});
  const signIn='<h1>Tu espacio de trabajo</h1><div class="panel"><p>Consulta los repositorios que GitHub autoriza para tu cuenta y DevPulse. Acceso de prueba restringido.</p><a class="primary" href="/customer/login">Continuar con GitHub</a></div>';
  return async(req,res)=>{
-  const url=new URL(req.url,'https://invalid.local');
+  let url;
+  if(typeof req.url!=='string'||!req.url.startsWith('/')||req.url.startsWith('//'))return false;
+  try{url=new URL(req.url,'https://invalid.local');}catch{return false;}
   if(!['/customer','/customer/login','/customer/callback','/customer/logout'].includes(url.pathname))return false;
   if(!config)return html(res,503,'<h1>Mi cuenta</h1><div class="panel"><p>Acceso privado en preparación. El analizador local sigue disponible.</p><a href="/">Volver al analizador</a></div>');
   if(active>=4)return html(res,503,'<h1>Intenta nuevamente</h1>');
@@ -61,7 +64,7 @@ export function createCustomer({config,github=api,exchange=exchangeCode,now=Date
     if(pending.size>=100)return html(res,503,'<h1>Intenta nuevamente</h1>');
     pending.delete(getCookie(req,stateName));
     const state=rand(),verifier=rand();
-    pending.set(state,{verifier,until:now()+300000});
+    remember(pending,state,{verifier,until:now()+300000});
     const query=new URLSearchParams({client_id:config.clientId,redirect_uri:CALLBACK,state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'});
     return redirect(res,'https://github.com/login/oauth/authorize?'+query,[cookie(stateName,state,300)]);
    }
@@ -75,7 +78,7 @@ export function createCustomer({config,github=api,exchange=exchangeCode,now=Date
     const user=await read('/user',auth.token);
     if(!id(user.id)||!config.users.has(user.id))return html(res,403,'<h1>Cuenta no autorizada para esta beta</h1>',{'Set-Cookie':cookie(stateName,'',0)});
     sessions.delete(getCookie(req,sessionName));
-    const sid=rand();sessions.set(sid,{token:auth.token,userId:user.id,until:now()+auth.seconds*1000});
+    const sid=rand();remember(sessions,sid,{token:auth.token,userId:user.id,until:now()+auth.seconds*1000});
     return redirect(res,'/customer',[cookie(sessionName,sid,auth.seconds),cookie(stateName,'',0)]);
    }
    const sid=getCookie(req,sessionName),session=sessions.get(sid);
