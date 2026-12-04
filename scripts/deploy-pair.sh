@@ -65,7 +65,7 @@ old_worker=$(describe "$WORKER" | jq -er '.status.traffic | map(select(.percent=
 old_gateway=$(describe "$GATEWAY" | jq -er '.status.traffic | map(select(.percent==100)) | if length==1 then .[0].revisionName else error("Expected one active gateway revision") end')
 echo "Prior worker: $old_worker; prior gateway: $old_gateway"
 # Compare the active worker's quota/grant configuration with the staged revision; do not print grants.
-quota_config(){ jq -cS '[.spec.containers[0].env[]? | select(.name=="DEVPULSE_QUOTAS" or .name=="DEVPULSE_PRIVATE_PRO_GRANTS")] | sort_by(.name)'; }
+quota_config(){ jq -cS '[.spec.containers[0].env[]? | select(.name=="DEVPULSE_QUOTAS" or .name=="DEVPULSE_PRIVATE_PRO_GRANTS" or .name=="DEVPULSE_AI" or .name=="DEVPULSE_AI_OPT_IN")] | sort_by(.name)'; }
 old_quota=$(revision_json "$old_worker" | quota_config)
 # Use explicit names to avoid selecting an old serving revision when staging at zero traffic.
 suffix="r${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:?}"

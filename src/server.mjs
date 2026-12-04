@@ -5,6 +5,7 @@ import {createWebhookHandler} from './webhook.mjs';
 import {createTelemetry} from './telemetry.mjs';
 import {createQuotaStore,quotaSummary} from './quota.mjs';
 import {createSubscriptionManager,planName} from './subscriptions.mjs';
+import {aiConfig,createAiBudget,createAiPrioritizer,optionalAi} from './ai.mjs';
 import {analyzeRepository,reportRepository,projectScope} from './analyze.mjs';
 import {MAX_MANIFEST_BYTES,inspectDependencies} from './dependencies.mjs';
 import {serveDashboard} from './dashboard.mjs';
@@ -16,6 +17,7 @@ if(DEVPULSE_MODE!=='worker'&&!WEBHOOK_SECRET)throw new Error('Missing webhook se
 if(DEVPULSE_MODE!=='queue'&&(!GITHUB_APP_ID||!GITHUB_PRIVATE_KEY_PATH))throw new Error('Missing GitHub App configuration');
 const key=DEVPULSE_MODE==='queue'?null:readFileSync(GITHUB_PRIVATE_KEY_PATH,'utf8');
 async function handle(payload,jobKey){
+  const started=Date.now();
   const {action,installation,repository,pull_request:pr}=payload;
   if(!['opened','reopened','synchronize'].includes(action)||!installation||!repository||!pr)return;
   // Installation may not have access to the head of a fork. Do not read or execute fork code.
@@ -71,6 +73,7 @@ async function handle(payload,jobKey){
       }
     }
     summary=reportRepository(inventory);
+    if(aiEnabled)summary+=await optionalAi({payload,key:jobKey,admission,inventory,consented,resolvePlan,reserve:reserveAi,prioritize,log,started});
   }
   if(admission)summary+='\n\n'+planName(admission.plan)+' usage: one reserved job for '+admission.month+' (UTC). Retries reuse the reservation.';
   await api(repo+'/check-runs',token,{method:'POST',body:{name:checkName,external_id:jobKey,head_sha:pr.head.sha,status:'completed',conclusion:'neutral',output:{title:'Mobile repository hygiene',summary}},timeoutMs:3000,maxBytes:524288});
@@ -84,6 +87,12 @@ const grants=process.env.DEVPULSE_PRIVATE_PRO_GRANTS||'';
 if(grants&&(DEVPULSE_MODE!=='worker'||quotaMode!=='community'))throw Error('Private grants require worker quota enforcement');
 const resolvePlan=createSubscriptionManager(grants);
 const reserveQuota=quotaMode==='community'?createQuotaStore({request,settings,resolvePlan}):null;
+const aiMode=process.env.DEVPULSE_AI||'off';
+if(!['off','signals'].includes(aiMode)||aiMode==='signals'&&(DEVPULSE_MODE!=='worker'||quotaMode!=='community'))throw Error('Invalid AI mode');
+const aiEnabled=aiMode==='signals';
+const consented=aiConfig(process.env.DEVPULSE_AI_OPT_IN||'');
+const reserveAi=aiEnabled?createAiBudget({request,settings}):null;
+const prioritize=aiEnabled?createAiPrioritizer({request,settings}):null;
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});
