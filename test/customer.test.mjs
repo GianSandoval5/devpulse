@@ -16,7 +16,7 @@ async function call(handler,url,headers={},method='GET'){
 const jar=(r,i=0)=>r.headers['Set-Cookie'][i].split(';')[0];
 async function login(handler){
  const start=await call(handler,'/customer/login'),url=new URL(start.headers.Location);
- assert.equal(url.searchParams.get('code_challenge_method'),'S256');assert.ok(url.searchParams.get('code_challenge'));
+ assert.equal(url.searchParams.get('code_challenge_method'),'S256');assert.equal(url.searchParams.get('scope'),'offline_access');assert.ok(url.searchParams.get('code_challenge'));
  const cb='/customer/callback?code=sample&state='+url.searchParams.get('state');
  const finish=await call(handler,cb,{cookie:jar(start)});
  assert.equal(finish.status,303);return {start,cb,session:jar(finish)};
@@ -55,4 +55,29 @@ test('token exchange uses fixed redirect and PKCE, retains no refresh token',asy
  const fetcher=async(url,options)=>{assert.equal(url,'https://github.com/login/oauth/access_token');assert.equal(options.body.get('redirect_uri'),host+'/customer/callback');assert.equal(options.body.get('code_verifier'),'verifier');return new Response(JSON.stringify({access_token:valid,token_type:'bearer',expires_in,refresh_token:'not-retained'}));};
  assert.deepEqual(await exchangeCode({...config,code:'sample',verifier:'verifier',fetcher}),{token:valid,seconds:900});
  expires_in=undefined;await assert.rejects(exchangeCode({...config,code:'sample',verifier:'verifier',fetcher}));
+});
+
+test('provider error is classified without disclosing response or credentials',async()=>{
+ const events=[];
+ const h=createCustomer({config,log:x=>events.push(x),exchange:args=>exchangeCode({...args,fetcher:async()=>new Response(JSON.stringify({error:'incorrect_client_credentials',error_description:'sensitive provider detail'}))})});
+ const start=await call(h,'/customer/login');
+ const cb='/customer/callback?code=privatecode&state='+new URL(start.headers.Location).searchParams.get('state');
+ const r=await call(h,cb,{cookie:jar(start)});
+ assert.equal(r.status,503);assert.match(r.body,/oauth_exchange/);assert.doesNotMatch(r.body,/privatecode|sensitive provider detail|incorrect_client_credentials/);
+ assert.deepEqual(events,[{event:'customer_failed',stage:'oauth_exchange',reason:'incorrect_client_credentials'}]);
+ assert.equal((await call(h,cb,{cookie:jar(start)})).status,403);
+});
+test('missing token expiration remains rejected and is distinguishable',async()=>{
+ const events=[];
+ const h=createCustomer({config,log:x=>events.push(x),exchange:args=>exchangeCode({...args,fetcher:async()=>new Response(JSON.stringify({access_token:'ghu_'+'a'.repeat(36),token_type:'bearer'}))})});
+ const start=await call(h,'/customer/login');
+ const r=await call(h,'/customer/callback?code=sample&state='+new URL(start.headers.Location).searchParams.get('state'),{cookie:jar(start)});
+ assert.equal(r.status,503);assert.equal(events[0].reason,'token_expiry_required');assert.doesNotMatch(r.body,/ghu_/);
+});
+test('identity and installation failures are distinguishable without leaking exception',async()=>{
+ const events=[];let fail=false;
+ const h=createCustomer({config,log:x=>events.push(x),exchange:async()=>({token,seconds:900}),github:async path=>{if(path==='/user'&&!fail)return {id:1,login:'owner'};throw Error('private upstream detail');}});
+ const {session}=await login(h);
+ const r=await call(h,'/customer',{cookie:session});assert.equal(r.status,503);assert.equal(events.at(-1).stage,'customer_installations');
+ fail=true;const r2=await call(h,'/customer',{cookie:session});assert.equal(r2.status,503);assert.equal(events.at(-1).stage,'customer_identity');assert.doesNotMatch(r2.body,/private upstream detail/);
 });

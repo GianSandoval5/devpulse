@@ -107,7 +107,7 @@ const saveHistory=historyEnabled?createHistoryStore({request,settings}):null;
 const customerConfig=parseCustomerConfig(process.env);
 const analyticsMode=process.env.DEVPULSE_CUSTOMER_ANALYTICS||'off';
 if(!['off','private'].includes(analyticsMode)||analyticsMode==='private'&&(!customerConfig||DEVPULSE_MODE!=='queue'))throw Error('Invalid customer analytics mode');
-const customer=createCustomer({config:customerConfig,analytics:analyticsMode==='private'?createAnalyticsClient({readerUrl:process.env.DEVPULSE_ANALYTICS_URL,workerUrl:process.env.DEVPULSE_WORKER_URL}):null});
+const customer=createCustomer({config:customerConfig,log,analytics:analyticsMode==='private'?createAnalyticsClient({readerUrl:process.env.DEVPULSE_ANALYTICS_URL,workerUrl:process.env.DEVPULSE_WORKER_URL}):null});
 let listener;
 if(DEVPULSE_MODE==='worker'){
   listener=createWorker({store:createJobStore({request,settings}),handle,log});

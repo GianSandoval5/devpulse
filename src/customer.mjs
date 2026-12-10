@@ -28,17 +28,24 @@ export function parseCustomerConfig(env){
  if(!Array.isArray(users)||!users.length||users.length>10||users.some(x=>!id(x)))throw Error('Invalid customer allowlist');
  return {clientId,clientSecret,users:new Set(users)};
 }
+const oauthReasons=new Set(['incorrect_client_credentials','redirect_uri_mismatch','bad_verification_code','unverified_user_email','access_denied']);
+class OAuthFailure extends Error {
+ constructor(reason){super('GitHub authorization failed');this.reason=reason;}
+}
 export async function exchangeCode({clientId,clientSecret,code,verifier,fetcher=fetch}){
  const r=await fetcher('https://github.com/login/oauth/access_token',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,code,code_verifier:verifier,redirect_uri:CALLBACK}),redirect:'error',signal:AbortSignal.timeout(5000)});
- if(!r.ok)throw Error('Authorization unavailable');
+ if(!r.ok)throw new OAuthFailure('oauth_http_failure');
  const reader=r.body.getReader(),chunks=[];let size=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>16384){await reader.cancel();throw Error('Invalid token response');}chunks.push(value);}}finally{reader.releaseLock();}
  const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
- if(typeof data.access_token!=='string'||!/^ghu_[A-Za-z0-9_]{20,200}$/.test(data.access_token)||data.token_type?.toLowerCase()!=='bearer'||!Number.isSafeInteger(data.expires_in)||data.expires_in<1)throw Error('Expiring user token required');
+ if(oauthReasons.has(data?.error))throw new OAuthFailure(data.error);
+ if(data?.error)throw new OAuthFailure('oauth_rejected');
+ if(typeof data?.access_token!=='string'||!/^ghu_[A-Za-z0-9_]{20,200}$/.test(data.access_token)||data.token_type?.toLowerCase()!=='bearer')throw new OAuthFailure('invalid_user_token');
+ if(!Number.isSafeInteger(data.expires_in)||data.expires_in<1)throw new OAuthFailure('token_expiry_required');
  // Never retain refresh tokens. Session lifetime is capped locally.
  return {token:data.access_token,seconds:Math.min(data.expires_in,900)};
 }
-export function createCustomer({config,github=api,exchange=exchangeCode,analytics=null,now=Date.now}={}){
+export function createCustomer({config,github=api,exchange=exchangeCode,analytics=null,now=Date.now,log=()=>{}}={}){
  const pending=new Map(),sessions=new Map();
  const remember=(map,key,value)=>{map.set(key,value);const timer=setTimeout(()=>{if(map.get(key)===value)map.delete(key);},Math.max(0,value.until-now()));timer.unref();};
  let active=0;
@@ -53,6 +60,7 @@ export function createCustomer({config,github=api,exchange=exchangeCode,analytic
   if(!config)return html(res,503,'<h1>Mi cuenta</h1><div class="panel"><p>Acceso privado en preparación. El analizador local sigue disponible.</p><a href="/">Volver al analizador</a></div>');
   if(active>=4)return html(res,503,'<h1>Intenta nuevamente</h1>');
   active++;
+  let stage='customer_request';
   try{
    sweep();
    const path=url.pathname;
@@ -66,7 +74,7 @@ export function createCustomer({config,github=api,exchange=exchangeCode,analytic
     pending.delete(getCookie(req,stateName));
     const state=rand(),verifier=rand();
     remember(pending,state,{verifier,until:now()+300000});
-    const query=new URLSearchParams({client_id:config.clientId,redirect_uri:CALLBACK,state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256'});
+    const query=new URLSearchParams({client_id:config.clientId,redirect_uri:CALLBACK,state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',scope:'offline_access'});
     return redirect(res,'https://github.com/login/oauth/authorize?'+query,[cookie(stateName,state,300)]);
    }
    if(path==='/customer/callback'){
@@ -75,7 +83,9 @@ export function createCustomer({config,github=api,exchange=exchangeCode,analytic
     const code=url.searchParams.get('code');
     if(!saved||url.searchParams.getAll('state').length!==1||url.searchParams.get('state')!==state||url.searchParams.getAll('code').length!==1||!code||!/^[A-Za-z0-9_-]{1,200}$/.test(code))return html(res,403,'<h1>Autorización inválida o vencida</h1><a href="/customer">Volver</a>',{'Set-Cookie':cookie(stateName,'',0)});
     if(sessions.size>=100)return html(res,503,'<h1>Intenta nuevamente</h1>');
+    stage='oauth_exchange';
     const auth=await exchange({...config,code,verifier:saved.verifier});
+    stage='oauth_identity';
     const user=await read('/user',auth.token);
     if(!id(user.id)||!config.users.has(user.id))return html(res,403,'<h1>Cuenta no autorizada para esta beta</h1>',{'Set-Cookie':cookie(stateName,'',0)});
     sessions.delete(getCookie(req,sessionName));
@@ -85,8 +95,10 @@ export function createCustomer({config,github=api,exchange=exchangeCode,analytic
    const sid=getCookie(req,sessionName),session=sessions.get(sid);
    if(!session)return html(res,200,signIn);
    // Every read uses the current user's token, never the app installation token.
+   stage='customer_identity';
    const user=await read('/user',session.token);
    if(user.id!==session.userId||!config.users.has(user.id)){sessions.delete(sid);return html(res,403,'<h1>Acceso revocado</h1>',{'Set-Cookie':cookie(sessionName,'',0)});}
+   stage='customer_installations';
    const list=await read('/user/installations?per_page=30',session.token);
    if(!Array.isArray(list.installations))throw Error('Invalid installations');
    const installs=list.installations.filter(i=>id(i.id)&&i.suspended_at===null).slice(0,30);
@@ -96,18 +108,25 @@ export function createCustomer({config,github=api,exchange=exchangeCode,analytic
    const selectedRepo=url.searchParams.get('repository');
    if(url.searchParams.getAll('repository').length>1||selectedRepo!==null&&selected===null)return html(res,403,'<h1>Repositorio no autorizado</h1>');
    if(selected!==null){
+    stage='customer_repositories';
     const repos=await read('/user/installations/'+selected+'/repositories?per_page=30',session.token);
     if(!Array.isArray(repos.repositories))throw Error('Invalid repositories');
     content+='<div class="panel"><h2>Repositorios autorizados</h2><p>Primera página (hasta 30 repositorios).</p><ul>'+repos.repositories.slice(0,30).filter(r=>id(r.id)).map(r=>'<li>'+ (analytics?'<a href="/customer?installation='+selected+'&amp;repository='+r.id+'">'+esc(r.full_name)+'</a>':esc(r.full_name))+'</li>').join('')+'</ul></div>';
     if(selectedRepo!==null){
      if(!repos.repositories.slice(0,30).some(r=>id(r.id)&&String(r.id)===selectedRepo))return html(res,403,'<h1>Repositorio no autorizado</h1>');
-     if(analytics){try{content+=renderAnalytics(await analytics({installation:selected,repository:selectedRepo,token:session.token}));}catch{content+='<div class="panel"><p>Estadísticas privadas no disponibles para esta cuenta o temporalmente inaccesibles.</p></div>';}}
+     if(analytics){try{content+=renderAnalytics(await analytics({installation:selected,repository:selectedRepo,token:session.token}));}catch{log({event:'customer_failed',stage:'customer_analytics',reason:'upstream_failure'});content+='<div class="panel"><p>Estadísticas privadas no disponibles para esta cuenta o temporalmente inaccesibles.</p></div>';}}
     }
    }
    if(!analytics||selectedRepo===null)content+='<div class="panel"><h2>Historial y consumo</h2><p>'+ (analytics?'Selecciona un repositorio autorizado.':'Consulta autenticada en preparación.')+'</p></div>';
    content+='<form method="post" action="/customer/logout"><button type="submit">Cerrar sesión</button></form>';
    return html(res,200,content);
-  }catch{return html(res,503,'<h1>Servicio temporalmente no disponible</h1><a href="/customer">Volver a mi cuenta</a>');}
+  }catch(error){
+   const reason=error instanceof OAuthFailure?error.reason:'upstream_failure';
+   log({event:'customer_failed',stage,reason});
+   const hint=reason==='token_expiry_required'?'GitHub no entregó un token con expiración. Reinicia la autorización.':reason==='bad_verification_code'?'La autorización ya no es válida. Inicia sesión nuevamente.':'No se pudo completar esta operación. Intenta iniciar sesión nuevamente.';
+   const extra=url.pathname==='/customer/callback'?{'Set-Cookie':cookie(stateName,'',0)}:{};
+   return html(res,503,'<h1>Servicio temporalmente no disponible</h1><p>'+hint+'</p><p>Etapa: '+esc(stage)+'</p><a href="/customer/login">Reintentar con GitHub</a> · <a href="/customer">Volver a mi cuenta</a>',extra);
+  }
   finally{active--;}
  };
 }
