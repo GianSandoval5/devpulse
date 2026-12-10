@@ -35,3 +35,10 @@ test('alert templates target actual queue and allowlisted failure events',()=>{
  assert.match(backlog.conditions[0].conditionThreshold.filter,/devpulse-analysis/);assert.equal(backlog.conditions[0].conditionThreshold.thresholdValue,20);
  assert.equal(failure.notificationChannels,undefined);assert.equal(backlog.notificationChannels,undefined);
 });
+
+test('customer failure logs fixed stages and reasons only',()=>{
+ const out=[];const log=createTelemetry({mode:'queue',write:x=>out.push(JSON.parse(x))});
+ log({event:'customer_failed',stage:'oauth_exchange',reason:'incorrect_client_credentials',token:'secret',code:'secret',url:'secret'});
+ log({event:'customer_failed',stage:'secret',reason:'secret'});
+ assert.deepEqual(out,[{severity:'WARNING',component:'queue',event:'customer_failed',schemaVersion:1,stage:'oauth_exchange',reason:'incorrect_client_credentials'},{severity:'WARNING',component:'queue',event:'customer_failed',schemaVersion:1}]);
+});
