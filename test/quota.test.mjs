@@ -72,3 +72,13 @@ test('unknown server plan cannot grant usage',async()=>{
  const m=mock(),s=createQuotaStore({request:m.request,settings,resolvePlan:()=> 'unlimited'});
  await assert.rejects(reserve(s,payload()));assert.equal(m.docs.size,0);
 });
+
+test('async shared resolver controls admission and outage leaves counters untouched',async()=>{
+ const m=mock();let plan='professional',fail=false;
+ const s=createQuotaStore({request:m.request,settings,resolvePlan:async()=>{if(fail)throw Error('unavailable');return plan;}});
+ assert.equal((await reserve(s,payload())).plan,'professional');
+ plan='community';assert.equal((await reserve(s,payload(2))).plan,'community');
+ fail=true;await assert.rejects(reserve(s,payload(3)));
+ assert.equal([...m.docs.values()].filter(d=>d.fields.analyses).length,2);
+ assert.equal((await reserve(s,payload())).reused,true);
+});

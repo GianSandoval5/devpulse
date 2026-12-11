@@ -41,3 +41,9 @@ test('storage failure is surfaced only as fixed telemetry and does not invalidat
  const events=[];const store=createHistoryStore({settings,request:async()=>({status:403}),now:()=>now});
  await optionalHistory({...args,admission:{plan:'professional'},consented:()=>true,resolvePlan:()=> 'professional',store,log:x=>events.push(x),now:()=>now});assert.deepEqual(events,[{event:'history_failed'}]);
 });
+
+test('async entitlement failure does not invalidate an already published check',async()=>{
+ const events=[];let writes=0;
+ await optionalHistory({...args,admission:{plan:'professional'},consented:()=>true,resolvePlan:async()=>{throw Error('unavailable');},store:async()=>{writes++;},log:x=>events.push(x),now:()=>now});
+ assert.equal(writes,0);assert.deepEqual(events,[{event:'history_failed'}]);
+});

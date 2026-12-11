@@ -16,7 +16,7 @@ export function analyticsOwner(env){
  if(env.DEVPULSE_MODE!=='analytics'||!decimal(raw))throw Error('Invalid analytics owner');
  return Number(raw);
 }
-export function createAnalyticsReader({request,settings,owner,resolvePlan,consented,github=api,now=Date.now}){
+export function createAnalyticsReader({request,settings,owner,resolvePlan,consented,requireProfessional=false,github=api,now=Date.now}){
  const base='projects/'+settings.project+'/databases/'+settings.database+'/documents';
  const url='https://firestore.googleapis.com/v1/'+base;
  const read=(path,token)=>github(path,token,{timeoutMs:4000,maxBytes:2000000});
@@ -32,8 +32,9 @@ export function createAnalyticsReader({request,settings,owner,resolvePlan,consen
   const repos=await read('/user/installations/'+installation+'/repositories?per_page=30',token);
   if(!Array.isArray(repos.repositories))throw Error('Invalid repo list');
   if(!repos.repositories.slice(0,30).some(r=>String(r.id)===repository&&r.owner?.id===owner&&r.owner?.type==='User'))return null;
-  const current=now(),month=utcMonth(current),plan=resolvePlan(installation,current),limits=PLANS[plan];
-  if(!limits)throw Error('Invalid current plan');
+  const plan=await resolvePlan(installation,now()),current=now(),month=utcMonth(current);
+  if(!Object.hasOwn(PLANS,plan))throw Error('Invalid current plan');
+  if(requireProfessional&&plan!=='professional')return null;
   const [usage,ai]=await Promise.all([doc('quotaUsage/'+month+'_'+installation),plan==='professional'?doc('aiUsage/'+month+'_'+installation):null]);
   const analyses=usage?integer(usage.analyses):0;
   const repoIds=usage?arr(usage.repositories).map(v=>v.stringValue):[];

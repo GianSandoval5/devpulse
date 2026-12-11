@@ -96,13 +96,16 @@ export function aiReport(priorities){
  return '\n\n## DevPulse AI — experimental signal prioritization\n\n'+(priorities.length?priorities.map((id,i)=>(i+1)+'. '+advice[id]).join('\n'):'No priority selected.')+'\n\nGemini ranked bounded structural signals only. No source code or repository identifiers were sent. Suggestions are advisory, not a code/security/architecture audit.';
 }
 export async function optionalAi({payload,key,admission,inventory,consented,resolvePlan,reserve,prioritize,log=()=>{},now=Date.now,started=now()}){
- if(admission?.plan!=='professional'||!consented(payload.installation.id,payload.repository.id)||resolvePlan(String(payload.installation.id),now())!=='professional')return '';
+ if(admission?.plan!=='professional'||!consented(payload.installation.id,payload.repository.id))return '';
  if(now()-started>24000)return '';
  const signals=buildSignals(inventory);
  if(!signals.some(s=>s.missing.length))return '';
  try{
+  if(await resolvePlan(String(payload.installation.id),now())!=='professional')return '';
+  if(now()-started>24000)return '';
   if(!await reserve(payload,key)){log({event:'ai_skipped'});return '';}
   if(now()-started>32000){log({event:'ai_skipped'});return '';}
+  if(await resolvePlan(String(payload.installation.id),now())!=='professional'||now()-started>32000){log({event:'ai_skipped'});return '';}
   const priorities=await prioritize(signals);log({event:'ai_completed'});return aiReport(priorities);
  }catch{log({event:'ai_failed'});return '\n\nDevPulse AI preview unavailable; deterministic results preserved.';}
 }
