@@ -38,7 +38,7 @@ export function createQuotaStore({request,settings,now=Date.now,globalLimit=5000
     const reservedPlan=s.plan.stringValue;
     return {allowed:true,plan:reservedPlan,month:s.month.stringValue,maxProjects:PLANS[reservedPlan].maxProjects,reused:true};
    }
-   const plan=resolvePlan(install,time);
+   const plan=await resolvePlan(install,now());
    if(!Object.hasOwn(PLANS,plan))throw Error('Invalid server entitlement');
    const [u,g]=await Promise.all([get(usage),get(global)]);
    const analyses=u?number(u.fields.analyses):0;

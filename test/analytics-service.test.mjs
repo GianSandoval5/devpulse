@@ -28,3 +28,15 @@ test('authorized private reader returns actual zero usage only after fresh GitHu
  const h=createAnalyticsService({env,now:()=>now,github,request});
  const r=await call(h,path);assert.equal(r.status,200);assert.equal(JSON.parse(r.body).analyses,0);
 });
+
+test('shared reader checks GitHub before entitlement and denies revocation before response',async()=>{
+ const shared={...env,DEVPULSE_ANALYTICS_GRANTS:'',DEVPULSE_ENTITLEMENTS:'shared',DEVPULSE_ENTITLEMENTS_PROJECT:'separate-entitlements',DEVPULSE_ENTITLEMENTS_DATABASE:'subscriptions'};
+ let reads=0,owner=9,entitlements=0,revoked=false;
+ const github=async p=>p==='/user'?{id:owner}:p.startsWith('/user/installations?')?{installations:[{id:2,suspended_at:null,account:{id:1,type:'User'}}]}:{repositories:[{id:3,owner:{id:1,type:'User'}}]};
+ const name='projects/separate-entitlements/databases/subscriptions/documents/entitlements/2';
+ const request=async(url)=>{reads++;if(url.endsWith(name)){entitlements++;return {status:200,data:{name,fields:{installation:{stringValue:'2'},schemaVersion:{integerValue:'1'},source:{stringValue:'private-beta'},plan:{stringValue:'professional'},state:{stringValue:revoked||entitlements===2?'revoked':'active'},validUntil:{timestampValue:new Date(now+86400000).toISOString()}}}};}return url.endsWith(':runQuery')?{status:200,data:[]}:{status:404};};
+ const h=createAnalyticsService({env:shared,now:()=>now,github,request});
+ assert.equal((await call(h,path)).status,403);assert.equal(reads,0);
+ owner=1;assert.equal((await call(h,path)).status,403);assert.equal(entitlements,2);
+ revoked=true;const before=reads;assert.equal((await call(h,path)).status,403);assert.equal(reads,before+1);
+});

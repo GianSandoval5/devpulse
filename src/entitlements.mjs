@@ -1,3 +1,4 @@
+import {createSubscriptionManager} from './subscriptions.mjs';
 // Shared private-beta entitlement reader. No billing or writes.
 // Only trusted operator-provisioned documents may grant benefits.
 const validId=id=>typeof id==='string'&&/^[1-9]\d{0,15}$/.test(id)&&Number.isSafeInteger(Number(id));
@@ -30,4 +31,18 @@ export function createEntitlementReader({request,settings,now=Date.now}){
   // Use time after the network response; never reuse stale elevated access.
   return decodeEntitlement(r.data,{installation,documentName,now:now()});
  };
+}
+
+export function createRuntimePlanResolver({env,settings,request,legacyGrants='',now=Date.now}){
+ const mode=env.DEVPULSE_ENTITLEMENTS||'legacy';
+ if(!['legacy','shared'].includes(mode))throw Error('Invalid entitlement mode');
+ if(mode==='legacy'){
+  if(env.DEVPULSE_ENTITLEMENTS_PROJECT||env.DEVPULSE_ENTITLEMENTS_DATABASE)throw Error('Unexpected shared entitlement configuration');
+  return createSubscriptionManager(legacyGrants);
+ }
+ if(!['worker','analytics'].includes(env.DEVPULSE_MODE)||env.DEVPULSE_MODE==='worker'&&env.DEVPULSE_QUOTAS!=='community'||legacyGrants)throw Error('Shared entitlements require isolated runtime without legacy grants');
+ const project=env.DEVPULSE_ENTITLEMENTS_PROJECT,database=env.DEVPULSE_ENTITLEMENTS_DATABASE;
+ if(!settings||!project||project===settings.project||!database||database==='(default)')throw Error('Separate entitlement project and named database required');
+ const reader=createEntitlementReader({request,settings:{project,database},now});
+ return async installation=>(await reader(installation)).plan;
 }

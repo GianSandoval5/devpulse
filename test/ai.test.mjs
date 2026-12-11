@@ -44,3 +44,10 @@ test('AI requires current Pro, reserved Pro and consent; failures preserve deter
  assert.match(await optionalAi({...args,prioritize:async()=>{throw Error('private');}}),/deterministic results preserved/);
  assert.equal(await optionalAi({...args,reserve:async()=>false}),'');
 });
+
+test('async entitlement outage or revocation before provider preserves deterministic analysis',async()=>{
+ let provider=0,reads=0;const args={payload,key,inventory,admission:{plan:'professional'},consented:()=>true,reserve:async()=>true,prioritize:async()=>{provider++;return ['readme'];}};
+ assert.match(await optionalAi({...args,resolvePlan:async()=>{throw Error('unavailable');}}),/deterministic results preserved/);
+ assert.equal(await optionalAi({...args,resolvePlan:async()=>++reads===1?'professional':'community'}),'');
+ assert.equal(provider,0);
+});

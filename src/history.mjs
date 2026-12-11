@@ -50,7 +50,7 @@ export function createHistoryStore({request,settings,now=Date.now}){
 }
 export async function optionalHistory({payload,key,inventory,priorities,checkId,admission,consented,resolvePlan,store,log=()=>{},now=Date.now,started=now()}){
  if(admission?.plan!=='professional'||!inventory?.projects?.length||now()-started>42000)return;
- if(!consented(payload.installation.id,payload.repository.id)||resolvePlan(String(payload.installation.id),now())!=='professional')return;
- try{const result=await store({payload,key,inventory,priorities,checkId});log({event:result==='created'?'history_saved':'history_duplicate'});}
+ if(!consented(payload.installation.id,payload.repository.id))return;
+ try{if(await resolvePlan(String(payload.installation.id),now())!=='professional'||now()-started>42000)return;const result=await store({payload,key,inventory,priorities,checkId});log({event:result==='created'?'history_saved':'history_duplicate'});}
  catch{log({event:'history_failed'});}
 }
